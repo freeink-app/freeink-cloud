@@ -3,8 +3,8 @@
 Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeInk 1.16.1 (`9470df7`, the commit of the tag).
 
 - Stage 1, the server and `freeink-sync`: done.
-- Stage 2, the desktop app (section 10): done. The change to the app is ready, but not reviewed and not in a release yet.
-- Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started.
+- Stage 2, the desktop app (section 10): done, and in FreeInk since 1.17.0.
+- Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started. Until then the app cannot show the history, and only an administrator can delete an account (`freeink-cloud delete`).
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
 
