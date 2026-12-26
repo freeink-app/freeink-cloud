@@ -39,6 +39,8 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 - Work on a branch. Merge only when CI is green. Versions follow SemVer.
+- A release: set the version in `Cargo.toml`, `Cargo.lock` and `compose.yaml`, merge, and push the tag `v<version>`. CI then tests and publishes the image. A published version never changes.
+- Administrators do not build the server themselves. A security fix in a library, in Rust or in the base image needs a release, too.
 - Never change a database migration, a test vector or a place in an encryption that was released. Add a new one.
 - No secrets in the repository. `.env.example` has placeholders only.
 - Ask the owner before anything that costs money or is public: deploying, DNS, email, publishing images, changing the license, the note format or the FreeInk repository.

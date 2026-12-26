@@ -285,6 +285,7 @@ Assumptions: 200 MB per user with history, 30 page versions a day, two devices. 
 - Prices: [R2](https://developers.cloudflare.com/r2/pricing/index.md) and [B2](https://www.backblaze.com/cloud-storage/pricing) from their own pages. For [Hetzner](https://costgoat.com/pricing/hetzner), sources disagree after two increases in 2026, so check before ordering.
 
 Upgrades:
+- Every version is an image at `ghcr.io/freeink-app/freeink-cloud`, for `amd64` and `arm64`. CI starts it, backs it up and restores it before it is published. Building takes a process of 570 MB, too much for the small server below.
 - The server copies its database before each migration. Rollback is the old image plus that copy, and clients send again what is missing.
 - Self-hosting needs 1 core, 512 MB, a local disk and a domain with TLS. Plain HTTP is allowed only on the same computer.
 - Privacy law (GDPR, Vietnam) needs a legal check before a public launch. I did not do one.
@@ -329,3 +330,4 @@ The sections above are up to date. These are the places where they differ from w
 - Section 10: the part for `freeink.db` is a crate here, `freeink-library`, and not code in the desktop app.
 - Section 4: a push that is sent again gets the answer of the first one, also if some of its revisions have left the history since. Before, that was an error, and a note that somebody had deleted meanwhile came back.
 - Section 4: without a common version, a Word file counts more than none. And when a restored server lacks a file that is gone here, too, the old version goes to the history without it. Before, that note was never sent again.
+- Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.
