@@ -198,13 +198,24 @@ Sharing with FreeInk:
 How `freeink-library` follows what the app writes:
 - Turning the cloud on adds tables and triggers to `freeink.db`, all with names that begin with `cloud_`. Turning it off removes them. The app writes its notes as before, and so does an older one with the same library.
 - A trigger notes the id of each page that is written, and keeps its text from before the first change: that is the common version for merging. Every other page is its own common version, so nothing is stored twice.
-- The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the app saves it and leaves it alone, and it reads the note again afterwards.
+- The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the worker tells the app what it will write. The app saves the note first, or refuses while somebody writes there. Afterwards it hears whether the note was written.
+- A note in which nobody wrote yet, such as the welcome note of a new computer, is not sent until it is changed. Otherwise every computer would add one.
 - At the first contact every page and item gets an id. That takes one short transaction for each page, so a save of the app never waits long.
+
+How the app uses it:
+- A thread for each look at the server does all of the work and ends. Nothing runs in between.
+- The account and its key are in `cloud/account.json` beside the library, because copies of the library go to USB drives and cloud folders.
+- A closed note is written at once, and the app then reads its title and size for the list. For the open note the window waits until no stroke, text box or eraser is in use. It takes over only the pages that changed. View and selection stay, and the change goes into all undo steps, so undo takes back only what was done here.
+- An open Word file is sent when it is closed, or an hour after its first change that is not sent.
+- When the app ends, it sends the last changes for at most 10 seconds, and not at all if the last try failed.
+- A new version of FreeInk does not touch the library before its first window was shown, so its updater can still go back.
 
 Traps that the simulator found, each with a test now:
 - The app saves with `INSERT OR REPLACE`. SQLite then also replaces in the statements of a trigger, even with `OR IGNORE`. The common version would be the one before the last save.
 - A new page that is on its way has no common version yet, even if it is not marked as changed.
 - What is undone while it is on its way looks like the common version, and has to be sent again all the same.
+- The app saves the open note also when nothing in it is different, at its end for example. That is not a change.
+- A save that reads first and then writes fails at once with "database is locked" if the other connection wrote in between, however long it may wait. It has to ask for the right to write first.
 
 Measured with the saving code of the app and a note of 200 pages with 300 lines (472 KB each), on this Mac. One save, median of 5:
 
@@ -228,7 +239,7 @@ Measured with the saving code of the app and a note of 200 pages with 300 lines 
 - Logs: route name, status, duration, bytes, request id. Never names, tokens, hashes, bodies or IP addresses.
 
 Measured with synthetic ink: a page of 300 strokes is 472 KB of JSON and 131 KB compressed. One stroke is about 0.5 KB.
-- So a push waits 30 s after the last save, or 2 min during steady writing. Word files wait until closed, or 10 min.
+- So a push waits 30 s after the last save, or 2 min during steady writing. Word files wait until closed, or an hour.
 - Sending only changed items would save more, but adds a second path. Decide after measuring real use.
 
 Acceptance targets for the server, measured on this Mac (release build, disk flushed for every push, each push with 130 KB of upload before it):
