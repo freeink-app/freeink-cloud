@@ -1,7 +1,7 @@
 //! What the simulator in `freeink-cloud/tests/devices` does not come across. It compares every
 //! answer of this library with one in memory, while devices write and lose their connection.
 
-use freeink_library::{Notebook, is_on, turn_off, turn_on};
+use freeink_library::{Notebook, Release, is_on, turn_off, turn_on};
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, Record};
 use freeink_sync::crypto::Key;
@@ -65,7 +65,8 @@ impl App {
 
     fn library(&self, key: &Key) -> Notebook {
         let conn = Connection::open(&self.path).unwrap();
-        Notebook::new(conn, key.clone(), Box::new(|_| Ok(Box::new(()))))
+        let gate = |_, _: Option<&_>| Ok(Box::new(|_| ()) as Release);
+        Notebook::new(conn, key.clone(), Box::new(gate))
     }
 
     /// The pages as the app reads them.
@@ -188,23 +189,46 @@ fn the_app_is_asked_before_a_note_is_written() {
     let app = App::new();
     app.save(NOTE, &[(0, page(1, "x"))]);
     turn_on(&app.conn, &[]).unwrap();
+    // What will be written, and whether it was. The first answer is no: the app is about to end.
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let gate = asked.clone();
-    // The program is about to end.
-    let gate = move |note| {
-        gate.lock().unwrap().push(note);
-        Err(Error::Library("closed".into()))
+    let log = asked.clone();
+    let gate = move |note, change: Option<&Change>| {
+        let mut asked = log.lock().unwrap();
+        asked.push((note, change.map(|c| c.delete), None));
+        if asked.len() == 1 {
+            return Err(Error::Library("closed".into()));
+        }
+        let log = log.clone();
+        Ok(Box::new(move |written| {
+            log.lock().unwrap().last_mut().unwrap().2 = Some(written);
+        }) as Release)
     };
     let conn = Connection::open(&app.path).unwrap();
     let mut library = Notebook::new(conn, Key::random(), Box::new(gate));
+    let last = || *asked.lock().unwrap().last().unwrap();
     let delete = Change {
         delete: true,
         ..Change::default()
     };
-    library.apply(NOTE, None, delete).unwrap_err();
-    assert_eq!(*asked.lock().unwrap(), [NOTE]);
+    library.apply(NOTE, None, delete.clone()).unwrap_err();
+    assert_eq!(last(), (NOTE, Some(true), None));
     assert_eq!(app.pages(NOTE).len(), 1);
+    // The item has an id already, and so has the page.
+    assert_eq!(library.waiting().unwrap(), [NOTE]);
+    assert_eq!(last(), (NOTE, None, Some(false)));
+    app.save(NOTE, &[(1, json!({"items": []}).to_string())]);
+    assert_eq!(library.waiting().unwrap(), [NOTE]);
+    assert_eq!(last(), (NOTE, None, Some(true)));
+    let old = library.apply(NOTE, Some(Some(0)), delete.clone());
+    assert!(!old.unwrap());
+    assert_eq!(last(), (NOTE, Some(true), Some(false)));
     // What only the cloud remembers needs no permission.
+    let before = asked.lock().unwrap().len();
     assert!(library.apply(NOTE, None, Change::default()).unwrap());
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(asked.lock().unwrap().len(), before);
+    // Its changes wait, but the others hear at once that it is gone.
+    library.later.insert(NOTE);
+    assert!(library.waiting().unwrap().is_empty());
+    app.conn.execute("DELETE FROM notes", []).unwrap();
+    assert_eq!(library.waiting().unwrap(), [NOTE]);
 }

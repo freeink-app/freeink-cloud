@@ -2,7 +2,7 @@
 //! same answers.
 
 use super::library::{Note, page_ids};
-use freeink_library::{Notebook, turn_off, turn_on};
+use freeink_library::{Notebook, Release, turn_off, turn_on};
 use freeink_sync::content::pdf_of;
 use freeink_sync::crypto::Key;
 use freeink_sync::merge::same;
@@ -57,8 +57,8 @@ impl Disk {
             save_row(&app, *id, note);
         }
         turn_on(&app, &[]).unwrap();
-        let gate = Box::new(|_| Ok(Box::new(()) as Box<dyn std::any::Any>));
-        let library = Notebook::new(open(path), key.clone(), gate);
+        let gate = |_, _: Option<&_>| Ok(Box::new(|_| ()) as Release);
+        let library = Notebook::new(open(path), key.clone(), Box::new(gate));
         Self { app, library, old }
     }
 

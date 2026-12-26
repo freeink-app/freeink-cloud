@@ -15,14 +15,17 @@ use freeink_sync::wire::MANIFEST;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use schema::id_of;
 use serde_json::{Value, json};
-use std::any::Any;
 use std::collections::{BTreeSet, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use uuid::Uuid;
 
-/// Called before a note is written. If the note is open in the app, it waits until the app has saved
-/// it, and the app must not touch it until the answer is dropped. Then the app reads it again.
-pub type Gate = Box<dyn Fn(Uuid) -> Result<Box<dyn Any>, Error> + Send>;
+/// Called before a note is written, with what will be written, or `None` if pages and items get ids.
+/// If the note is open in the app, it waits until the app has saved it, and the app must not touch
+/// it until the answer is called or dropped.
+pub type Gate = Box<dyn Fn(Uuid, Option<&Change>) -> Result<Release, Error> + Send>;
+
+/// `true` says that the note was written: what the app has in memory is old.
+pub type Release = Box<dyn FnOnce(bool)>;
 
 pub struct Notebook {
     conn: Connection,
@@ -30,6 +33,8 @@ pub struct Notebook {
     gate: Gate,
     /// What to put behind the title of a second version, in the language of the user.
     pub other_version: String,
+    /// Notes whose changes are not sent yet.
+    pub later: HashSet<Uuid>,
 }
 
 /// `Error` is of another crate, so `?` needs a step between it and the errors of SQLite and JSON.
@@ -207,6 +212,7 @@ impl Notebook {
             key,
             gate,
             other_version: "other version".into(),
+            later: HashSet::new(),
         }
     }
 
@@ -220,16 +226,19 @@ impl Notebook {
         Ok(done)
     }
 
-    /// Gives an id to every page that has none, or that of a page before it. The first time, items
-    /// get ids, too, and all pages count as changed.
     fn mend(&self, note: &str, first: bool) -> Outcome<()> {
-        let _open = (self.gate)(
-            note.parse()
-                .map_err(|_| Error::Damaged("the id of a note"))?,
-        )?;
-        if first {
-            self.change(|conn| move_pages_out(conn, note))?;
-        }
+        let id = note.parse();
+        let release = (self.gate)(id.map_err(|_| Error::Damaged("the id of a note"))?, None)?;
+        let done = self.complete_ids(note, first);
+        // An error may have come after the first pages.
+        release(*done.as_ref().unwrap_or(&true));
+        done.map(drop)
+    }
+
+    /// Gives an id to every page that has none, or that of a page before it. The first time, items
+    /// get ids, too, and all pages count as changed. Returns whether it wrote into the note.
+    fn complete_ids(&self, note: &str, first: bool) -> Outcome<bool> {
+        let mut written = first && self.change(|conn| move_pages_out(conn, note))?;
         // One after the other: all pages of a full note would take gigabytes as JSON.
         let page = |n: usize| -> Outcome<(String, Value)> {
             let sql = "SELECT json FROM pages WHERE note_id = ?1 AND n = ?2";
@@ -272,6 +281,7 @@ impl Notebook {
                 }
                 mark(conn, note, id, false)
             })?;
+            written = true;
         }
         if first {
             // Until here `*` is there, so this would begin again.
@@ -284,7 +294,7 @@ impl Notebook {
                 Ok(())
             })?;
         }
-        Ok(())
+        Ok(written)
     }
 
     fn manifest(&self, note: &str) -> Outcome<Option<Value>> {
@@ -403,6 +413,9 @@ impl Notebook {
         for (note, sure) in notes.collect::<Result<Vec<_>, _>>()? {
             // shortcut: a note with an id of another kind is not sent, when somebody has one
             let Some(id) = part(&note) else { continue };
+            if !sure && self.later.contains(&id) {
+                continue;
+            }
             let local = if sure { None } else { self.read_local(&note)? };
             if sure || local.is_some_and(|local| !local.changed.is_empty()) {
                 waiting.insert(id);
@@ -434,15 +447,15 @@ impl Notebook {
 }
 
 /// Up to FreeInk 1.2 the pages were inside the note. The next save of the app would do the same.
-fn move_pages_out(conn: &Connection, note: &str) -> Outcome<()> {
+fn move_pages_out(conn: &Connection, note: &str) -> Outcome<bool> {
     if !pages_of(conn, note)?.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let sql = "SELECT json FROM notes WHERE id = ?1";
     let text: String = conn.query_row(sql, [note], |r| r.get(0))?;
     let mut all: Value = serde_json::from_str(&text)?;
     let Some(pages) = all.get_mut("pages").map(Value::take) else {
-        return Ok(());
+        return Ok(false);
     };
     all["pages"] = json!([]);
     let sql = "INSERT INTO pages (note_id, n, json) VALUES (?1, ?2, ?3)";
@@ -451,7 +464,7 @@ fn move_pages_out(conn: &Connection, note: &str) -> Outcome<()> {
     }
     let sql = "UPDATE notes SET json = ?2 WHERE id = ?1";
     conn.execute(sql, params![note, all.to_string()])?;
-    Ok(())
+    Ok(true)
 }
 
 impl Library for Notebook {

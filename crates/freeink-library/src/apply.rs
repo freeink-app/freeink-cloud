@@ -30,8 +30,8 @@ impl Notebook {
         change: Change,
     ) -> Outcome<bool> {
         let writes = change.keep_copy || change.delete || !change.local.is_empty();
-        let _open = writes.then(|| (self.gate)(id)).transpose()?;
-        self.change(|conn| {
+        let release = writes.then(|| (self.gate)(id, Some(&change))).transpose()?;
+        let done = self.change(|conn| {
             let note = &id.to_string();
             let now = version(conn, note)?.map(|(version, _)| version);
             if expected.is_some_and(|expected| expected != now) {
@@ -89,7 +89,11 @@ impl Notebook {
                 set_position(conn, position)?;
             }
             Ok(true)
-        })
+        });
+        if let Some(release) = release {
+            release(matches!(done, Ok(true)));
+        }
+        done
     }
 }
 
