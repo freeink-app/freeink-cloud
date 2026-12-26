@@ -195,7 +195,7 @@ Sequence numbers jump ahead with every restore, so a number is never used twice.
 
 `base` is the common version, `local` what is here, `remote` what is on the server.
 
-**Fields** of a page or manifest: if only one side changed one, that value counts. If both did, that of the server stays.
+**Fields** of a page or manifest: if only one side changed one, that value counts. If both did, that of the server stays. Without a common version, a `word` file counts more than `null`.
 
 **Items**, by id:
 - Only on one side and not in `base`: it stays. Untouched on one side, changed or deleted on the other: so it is.
