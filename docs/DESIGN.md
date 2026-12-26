@@ -3,7 +3,7 @@
 Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeInk 1.16.1 (`9470df7`, the commit of the tag).
 
 - Stage 1, the server and `freeink-sync`: done.
-- Stage 2, the desktop app (section 10): in progress.
+- Stage 2, the desktop app (section 10): done. The change to the app is ready, but not reviewed and not in a release yet.
 - Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started.
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
@@ -232,18 +232,19 @@ Measured in the app (release build without a window, this Mac, frames of 1420 ×
 
 | | Cloud off | Cloud on |
 |---|---|---|
-| Frames while it is sent, p99 / slowest | | 1.3 / 1.8 ms |
+| Frames while it is sent, p99 / slowest | | 1.3 / 1.9 ms |
 | All other frames, p50 / p99 | 1.6 / 3.3 ms | 1.6 / 3.3 ms |
-| A save of the changed page, median of 60 | 8 ms | 10 ms |
-| Every tenth save, when SQLite moves its log into the library | 13 ms | 20 ms |
+| A frame that saves, 3 and 4 of them | 14–17 ms | 19–37 ms |
+| The same save alone, median of 60 | 8 ms | 10 ms |
+| Every tenth save, when SQLite moves its log into the library | 11–14 ms | 14–25 ms |
 | Peak of memory | 309–334 MB | 322–327 MB |
 | Processor while it is sent | | about one core |
 | Size of the program | 70.9 MB | 72.7 MB |
 
 - With the cloud off, scrolling, opening, saving and backing up take as long as in 1.16.2 (parts `page`, `scroll` and `library` of `bench/native.rs`). Moving the pen takes 0.29 instead of 0.25 ms on a full page. It takes the same without any call of the cloud's code, and released versions differ as much.
-- Saves run between two strokes, about a second after a pause or every 10 s. So the longer ones can cost one frame there, and none while the pen is down.
+- **A save takes longer with the cloud on.** The triggers write, too: which page changed, and its text from before the first change. Saves run between two strokes, a second after the last change or every 10 s, so this can cost one or two frames there and none while the pen is down.
 - The first measurement showed a peak 131 MB higher: the open note was read again while undo still held its old pages.
-- Not measured: frames in a real window, and Windows.
+- Not measured: frames and ink delay in a real window, and Windows. The numbers are from 1.16.2, before the speed-ups that came into the app since.
 
 ## 11. Protocol, performance, observability
 
@@ -268,9 +269,9 @@ Acceptance targets for the server, measured on this Mac (release build, disk flu
 - 10,000 users with 30 pushes a day need 4 per second. That it runs on 2 cores of a rented server is not measured yet.
 - 200 uploads of 8 MB at once take 175 MB of memory. The target is 256 MB.
 
-Acceptance targets for the app. Section 10 has the numbers. Everything but the ink delay in a real window is measured and met:
+Acceptance targets for the app. Section 10 has the numbers. All are met but for the frames that save, and the ink delay in a real window is not measured:
 - Cloud off: no difference in `bench/run.mjs`. Cloud on: frame times and ink delay within its normal variation.
-- At most 40 MB more memory and one core while uploading, one request per 10 min when idle.
+- At most 40 MB more memory and one core while uploading, one request per 10 min when idle (the simulator checks that a look without changes is one request).
 
 ## 12. Operations, cost, license
 

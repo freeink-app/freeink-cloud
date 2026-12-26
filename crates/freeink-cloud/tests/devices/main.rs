@@ -57,10 +57,13 @@ struct Network {
     faults: usize,
     late: Vec<(&'static str, String, Option<String>, Vec<u8>)>,
     program: Program,
+    /// How many requests there were.
+    count: usize,
 }
 
 impl Http for Network {
     fn send(&mut self, r: Request) -> Result<(u16, Vec<u8>), String> {
+        self.count += 1;
         if self.faults > 0 && self.random.chance(8) {
             // The user goes on while the client waits for the server.
             write(&self.world, &self.library, &mut self.random, &self.program);
@@ -245,6 +248,7 @@ fn run(plan: Plan) {
         random: Random(random.below(usize::MAX) as u64),
         faults: 0,
         late: Vec::new(),
+        count: 0,
         program: program.clone(),
     };
     for n in 0..3 {
@@ -361,6 +365,13 @@ fn run(plan: Plan) {
     world.each(|device| device.program.old.set(false));
     world.each(last);
     compare(&world, seed);
+    // Looking for changes costs one request when there are none.
+    world.each(last);
+    world.each(|device| {
+        device.api.http.count = 0;
+        last(device);
+        assert_eq!(device.api.http.count, 1, "seed {seed}");
+    });
 
     world.with(0, |device| {
         // What lost a conflict is in a copy. The history has more than that, but nobody would look
