@@ -173,8 +173,9 @@ Backups do not depend on sync:
 - **Objects**: a folder or S3, in one small module. `object_store` does not flush local files to disk and brings many dependencies, so S3 uses `rusty-s3` to sign requests and `ureq` to send them, which FreeInk uses already.
 - No Redis, queue, Kubernetes or microservices.
 
-Two crates here:
+Three crates here:
 - `freeink-sync`: messages, encryption, merge and queue logic. No network, database or threads, so web and mobile can use it. It works on raw JSON, which is how unknown data survives.
+- `freeink-library`: `freeink.db` of the desktop app as a library for `freeink-sync` (section 10). It is here because the simulator tests it, and to keep the change in the desktop app small.
 - `freeink-cloud`: the server and its commands. Separate modules for HTTP, accounts, sync rules, database and objects.
 
 Sharing with FreeInk:
@@ -194,15 +195,28 @@ Sharing with FreeInk:
 8. Linked files, window state and settings stay on the device.
 9. The privacy page, README and Store texts say that notes stay on the computer. They must change with that release.
 
-Measured for point 5 with 200 pages of 300 lines (465 KB each), SQLite with the settings of the app, on this Mac. One save, median of 3:
+How `freeink-library` follows what the app writes:
+- Turning the cloud on adds tables and triggers to `freeink.db`, all with names that begin with `cloud_`. Turning it off removes them. The app writes its notes as before, and so does an older one with the same library.
+- A trigger notes the id of each page that is written, and keeps its text from before the first change: that is the common version for merging. Every other page is its own common version, so nothing is stored twice.
+- The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the app saves it and leaves it alone, and it reads the note again afterwards.
+- At the first contact every page and item gets an id. That takes one short transaction for each page, so a save of the app never waits long.
 
-| | One page changed | Page added in front | File grows |
+Traps that the simulator found, each with a test now:
+- The app saves with `INSERT OR REPLACE`. SQLite then also replaces in the statements of a trigger, even with `OR IGNORE`. The common version would be the one before the last save.
+- A new page that is on its way has no common version yet, even if it is not marked as changed.
+- What is undone while it is on its way looks like the common version, and has to be sent again all the same.
+
+Measured with the saving code of the app and a note of 200 pages with 300 lines (472 KB each), on this Mac. One save, median of 5:
+
+| | One page changed | Page added in front | Front page deleted |
 |---|---|---|---|
-| Today, cloud off | 4 ms | 260 ms | 0 |
-| Triggers that copy the old text | 6 ms | 700 ms | 96 MB until it is sent |
-| Triggers, and rows are moved | 6 ms | 28 ms | 0 |
+| FreeInk 1.16, cloud off | 6 ms | 489 ms | 446 ms |
+| The same, cloud on | 8 ms | 639 ms | 620 ms |
+| Rows are moved (point 5), cloud off | 6 ms | 56 ms | 60 ms |
+| The same, cloud on | 9 ms | 52 ms | 50 ms |
 
-This is SQLite alone, without the app. Stage 2 repeats it in the app with cloud on, and it is one of its acceptance tests. Saving runs on the UI thread, so even today's 260 ms can be felt.
+- Turning on takes 15 ms for this note, the first contact 0.8 s, or 1.8 s if its pages have no ids. The peak is 41 MB of memory for the whole process.
+- Frame times, ink delay and memory in the app itself are measured when the worker is in it.
 
 ## 11. Protocol, performance, observability
 
@@ -284,3 +298,6 @@ The sections above are up to date. These are the places where they differ from w
 - Section 9: `rusty-s3` and `ureq` instead of `object_store`.
 - Section 10: rows are moved, not rewritten.
 - Section 11: no IP addresses in the log at all.
+- Section 10: the part for `freeink.db` is a crate here, `freeink-library`, and not code in the desktop app.
+- Section 4: a push that is sent again gets the answer of the first one, also if some of its revisions have left the history since. Before, that was an error, and a note that somebody had deleted meanwhile came back.
+- Section 4: without a common version, a Word file counts more than none. And when a restored server lacks a file that is gone here, too, the old version goes to the history without it. Before, that note was never sent again.

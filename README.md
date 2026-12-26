@@ -27,4 +27,4 @@ or `cargo run --release -- serve`. [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) 
 
 ## License
 
-The server is [AGPL-3.0](LICENSE): whoever offers a changed version to others must publish its source. The client library `crates/freeink-sync` is [MIT](crates/freeink-sync/LICENSE), so every app can use it.
+The server is [AGPL-3.0](LICENSE): whoever offers a changed version to others must publish its source. The client libraries `crates/freeink-sync` and `crates/freeink-library` are [MIT](crates/freeink-sync/LICENSE), so every app can use them.

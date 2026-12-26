@@ -296,7 +296,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
     }
 
     fn seal_piece(
-        &self,
+        &mut self,
         note: Uuid,
         file: &str,
         n: usize,
@@ -306,7 +306,15 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             .library
             .file_ref(file)?
             .ok_or(Error::Damaged("a file"))?;
-        let piece = self.piece(note, file, n, picture)?;
+        let piece = match self.piece(note, file, n, picture) {
+            Err(Error::Damaged(_)) => {
+                // The server came back from a backup without it, and here it was deleted.
+                self.library.set_file_ref(file, None)?;
+                let again = "Try again".into();
+                return Err(Error::Refused(Problem::Conflict, again, Vec::new()));
+            }
+            piece => piece?,
+        };
         Ok(Key::from_text(&to.key)?.seal(&file_place(n, pieces(to.size)), &piece))
     }
 
@@ -342,7 +350,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             size,
             objects,
         };
-        self.library.set_file_ref(file, &to)?;
+        self.library.set_file_ref(file, Some(&to))?;
         Ok(to)
     }
 }

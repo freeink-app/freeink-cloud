@@ -209,10 +209,9 @@ pub fn give_ids(page: &mut Value) {
 /// Two copies of a library get the same id for the same page, wherever it is in the note. A page
 /// that was changed in one of them is another page: it is there twice then, but ink never gets
 /// from one page to another.
-pub fn page_ids(pages: &[Value], key: &Key) -> Vec<Uuid> {
+pub fn page_ids(pages: impl IntoIterator<Item = Value>, key: &Key) -> Vec<Uuid> {
     let mut count: BTreeMap<[u8; 32], u64> = BTreeMap::new();
-    let ids = pages.iter().map(|page| {
-        let mut page = page.clone();
+    let ids = pages.into_iter().map(|mut page| {
         // Ids of items may be made up anew whenever a note is opened.
         for item in items_mut(&mut page).into_iter().flatten() {
             item.as_object_mut().map(|fields| fields.remove("id"));
@@ -544,19 +543,19 @@ mod tests {
     fn pages_get_the_same_ids_wherever_they_are() {
         let page = |id: &str, x: i32| json!({"items": [{"id": id, "x": x}]});
         let key = Key::random();
-        let first = page_ids(&[page("n", 0), page("a", 1), page("b", 2)], &key);
-        let second = page_ids(&[page("p", 1), page("q", 2)], &key);
+        let first = page_ids([page("n", 0), page("a", 1), page("b", 2)], &key);
+        let second = page_ids([page("p", 1), page("q", 2)], &key);
         assert_eq!(first[1..], second);
         // Two with the same content are two pages.
         let blank = json!({"items": []});
-        let blanks = page_ids(&[blank.clone(), page("a", 1), blank.clone()], &key);
+        let blanks = page_ids([blank.clone(), page("a", 1), blank.clone()], &key);
         assert_ne!(blanks[0], blanks[2]);
         assert_eq!(
-            page_ids(&[blank.clone(), blank.clone()], &key),
+            page_ids([blank.clone(), blank.clone()], &key),
             [blanks[0], blanks[2]]
         );
         // The server knows what a blank page looks like, but not the key.
-        assert_ne!(page_ids(&[blank], &Key::random())[0], blanks[0]);
+        assert_ne!(page_ids([blank], &Key::random())[0], blanks[0]);
     }
 
     #[test]

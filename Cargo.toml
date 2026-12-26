@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/freeink-sync", "crates/freeink-cloud"]
+members = ["crates/freeink-sync", "crates/freeink-library", "crates/freeink-cloud"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ repository = "https://github.com/freeink-app/freeink-cloud"
 
 [workspace.dependencies]
 freeink-sync = { path = "crates/freeink-sync" }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"

@@ -132,9 +132,10 @@ pub trait Library {
     /// The size of a PDF or Word file.
     fn file_size(&self, note: Uuid, file: &str) -> Result<Option<u64>, Error>;
     fn read_file(&self, note: Uuid, file: &str, from: u64, len: usize) -> Result<Vec<u8>, Error>;
-    /// Where the server has a file. Its content never changes, so this stays true.
+    /// Where the server has a file. Its content never changes, so this stays true until the server
+    /// is set back.
     fn file_ref(&self, file: &str) -> Result<Option<FileRef>, Error>;
-    fn set_file_ref(&mut self, file: &str, to: &FileRef) -> Result<(), Error>;
+    fn set_file_ref(&mut self, file: &str, to: Option<&FileRef>) -> Result<(), Error>;
     /// How much of a file is here from an earlier download.
     fn staged(&self, file: &str) -> Result<u64, Error>;
     fn stage(&mut self, file: &str, from: u64, bytes: &[u8]) -> Result<(), Error>;

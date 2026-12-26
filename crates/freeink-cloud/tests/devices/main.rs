@@ -10,6 +10,7 @@
 mod common;
 mod writer;
 
+use common::disk::Disk;
 use common::library::{Note, Program, Shared};
 use common::{Folder, Random, Server, config};
 use freeink_cloud::{backup, now};
@@ -269,13 +270,20 @@ fn run(plan: Plan) {
         world.devices.borrow_mut().push(Some(device));
     }
 
+    let mut before = Vec::new();
     if seed.is_multiple_of(3) {
         let devices = world.devices.borrow();
         let libraries = devices.iter().flatten().take(2);
         let libraries: Vec<_> = libraries
             .map(|d| (d.library.clone(), d.key.clone()))
             .collect();
-        copies(&world, &mut random, &libraries);
+        before = copies(&world, &mut random, &libraries);
+    }
+    for (n, device) in world.devices.borrow().iter().flatten().enumerate() {
+        let notes = before.get(n..=n).unwrap_or_default();
+        // One of them is a FreeInk that does not know about the cloud.
+        let disk = Disk::new(&at(&format!("{n}.db")), &device.key, notes, n == 1);
+        device.library.0.borrow_mut().disk = Some(disk);
     }
 
     // What a restored server cannot get back.
@@ -289,7 +297,7 @@ fn run(plan: Plan) {
             }
             device.api.http.faults = if random.chance(70) { plan.faults } else { 0 };
             match device.sync() {
-                Ok(report) => assert_eq!(report.problem, None),
+                Ok(report) => assert_eq!(report.problem, None, "seed {seed}"),
                 Err(Error::Offline(_) | Error::Library(_)) => {}
                 Err(e) => panic!("{e:?}"),
             }
@@ -378,6 +386,11 @@ fn run(plan: Plan) {
         backup::check(&world.server.borrow().cloud.config).unwrap(),
         0
     );
+    world.each(|device| {
+        let state = device.library.0.borrow();
+        state.disk.iter().for_each(Disk::turn_off);
+        state.check();
+    });
 }
 
 /// All devices have the same, as far as their program knows it.

@@ -16,7 +16,7 @@ getrandom.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.13"
-rusqlite = { version = "0.44", features = ["bundled", "fallible_uint", "uuid"] }
+rusqlite = { workspace = true, features = ["fallible_uint", "uuid"] }
 rusty-s3 = "0.12"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 tracing = "0.1"
@@ -27,6 +27,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
+freeink-library = { path = "../freeink-library" }
 base64 = "0.23"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

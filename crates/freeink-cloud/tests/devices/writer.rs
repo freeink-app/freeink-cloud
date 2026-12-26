@@ -78,8 +78,13 @@ pub fn line_of(item: &Value) -> &str {
     item["id"].as_str().unwrap().split('/').next().unwrap()
 }
 
-/// Two copies of a library that were changed before their first contact with the server.
-pub fn copies(world: &World, random: &mut Random, libraries: &[(Shared, Key)]) {
+/// Two copies of a note that were changed before their first contact with the server. Returns them
+/// with their pages as they were, without ids.
+pub fn copies(
+    world: &World,
+    random: &mut Random,
+    libraries: &[(Shared, Key)],
+) -> Vec<(Uuid, Note, Vec<Value>)> {
     let page = |random: &mut Random| {
         let tag = world.stamp();
         let items = (0..3).map(|_| json!({"type": "sticker", "name": world.stamp(), "on": tag}));
@@ -88,7 +93,7 @@ pub fn copies(world: &World, random: &mut Random, libraries: &[(Shared, Key)]) {
     };
     let (id, title) = (random.id(), world.stamp());
     let before: Vec<Value> = (0..4).map(|_| page(random)).collect();
-    for (library, key) in libraries {
+    let copies = libraries.iter().map(|(library, key)| {
         let mut pages = before.clone();
         for _ in 0..random.below(3) {
             pages.insert(random.below(pages.len()), page(random));
@@ -96,21 +101,21 @@ pub fn copies(world: &World, random: &mut Random, libraries: &[(Shared, Key)]) {
         let changed = &mut pages[random.below(4)];
         let new = json!({"type": "sticker", "name": world.stamp(), "on": changed["tag"]});
         changed["items"].as_array_mut().unwrap().push(new);
-        let ids = page_ids_of(&pages, key);
-        pages.iter_mut().for_each(give_ids); // as the program does when it opens a note
+        let ids = page_ids_of(pages.iter().cloned(), key);
         let manifest = json!({"title": title, "created": 5, "word": null, "pages": ids});
-        let pages = ids.iter().copied().zip(pages).collect();
+        let mut with_ids = pages.clone();
+        with_ids.iter_mut().for_each(give_ids);
+        let note = Note {
+            manifest,
+            pages: ids.iter().copied().zip(with_ids).collect(),
+            ..Note::default()
+        };
         let mut state = library.0.borrow_mut();
-        state.notes.insert(
-            id,
-            Note {
-                manifest,
-                pages,
-                ..Note::default()
-            },
-        );
+        state.notes.insert(id, note.clone());
         state.save(id, ids.into_iter().chain([MANIFEST]));
-    }
+        (id, note, pages)
+    });
+    copies.collect()
 }
 
 /// Puts another value in the place of one that the user saw.
