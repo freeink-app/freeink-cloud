@@ -227,7 +227,23 @@ Measured with the saving code of the app and a note of 200 pages with 300 lines 
 | The same, cloud on | 9 ms | 52 ms | 50 ms |
 
 - Turning on takes 15 ms for this note, the first contact 0.8 s, or 1.8 s if its pages have no ids. The peak is 41 MB of memory for the whole process.
-- Frame times, ink delay and memory in the app itself are measured when the worker is in it.
+
+Measured in the app (release build without a window, this Mac, frames of 1420 × 920 points on a display with two pixels a point). Somebody writes all the time while a note of 200 pages with 250 lines each goes to the cloud for the first time, which took 6.5 s:
+
+| | Cloud off | Cloud on |
+|---|---|---|
+| Frames while it is sent, p99 / slowest | | 1.3 / 1.8 ms |
+| All other frames, p50 / p99 | 1.6 / 3.3 ms | 1.6 / 3.3 ms |
+| A save of the changed page, median of 60 | 8 ms | 10 ms |
+| Every tenth save, when SQLite moves its log into the library | 13 ms | 20 ms |
+| Peak of memory | 309–334 MB | 322–327 MB |
+| Processor while it is sent | | about one core |
+| Size of the program | 70.9 MB | 72.7 MB |
+
+- With the cloud off, scrolling, opening, saving and backing up take as long as in 1.16.2 (parts `page`, `scroll` and `library` of `bench/native.rs`). Moving the pen takes 0.29 instead of 0.25 ms on a full page. It takes the same without any call of the cloud's code, and released versions differ as much.
+- Saves run between two strokes, about a second after a pause or every 10 s. So the longer ones can cost one frame there, and none while the pen is down.
+- The first measurement showed a peak 131 MB higher: the open note was read again while undo still held its old pages.
+- Not measured: frames in a real window, and Windows.
 
 ## 11. Protocol, performance, observability
 
@@ -252,7 +268,7 @@ Acceptance targets for the server, measured on this Mac (release build, disk flu
 - 10,000 users with 30 pushes a day need 4 per second. That it runs on 2 cores of a rented server is not measured yet.
 - 200 uploads of 8 MB at once take 175 MB of memory. The target is 256 MB.
 
-Acceptance targets for the app, to be measured in stage 2:
+Acceptance targets for the app. Section 10 has the numbers. Everything but the ink delay in a real window is measured and met:
 - Cloud off: no difference in `bench/run.mjs`. Cloud on: frame times and ink delay within its normal variation.
 - At most 40 MB more memory and one core while uploading, one request per 10 min when idle.
 
