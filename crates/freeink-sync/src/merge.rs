@@ -350,11 +350,16 @@ pub fn manifests(
     let [b, l, r] = [list(base), list(Some(local)), list(Some(remote))];
     let set = |list: &[String]| list.iter().cloned().collect::<HashSet<_>>();
     let [bs, ls, rs] = [set(&b), set(&l), set(&r)];
-    let pages = order(&b, &l, &r, |p| match (ls.contains(p), rs.contains(p)) {
+    let mut pages = order(&b, &l, &r, |p| match (ls.contains(p), rs.contains(p)) {
         (true, true) => true,
         (true, false) => !bs.contains(p) || changed_here(p),
         (false, _) => !bs.contains(p) || changed_there(p),
     });
+    if pages.is_empty() {
+        // Each side deleted what the other one kept, and a note has at least one page.
+        let kept = b.iter().filter(|p| ls.contains(*p) || rs.contains(*p));
+        pages = kept.cloned().collect();
+    }
     doc.insert("pages".into(), pages.into());
     Merged {
         doc: Value::Object(doc),
@@ -581,6 +586,11 @@ mod tests {
         assert_eq!(
             merge(note("t", "cab"), note("t", "abcd"), "", ""),
             is("t", "cdab", false)
+        );
+        // Together they deleted all of them.
+        assert_eq!(
+            merge(note("t", "b"), note("t", "a"), "", ""),
+            is("t", "ab", false)
         );
         assert_eq!(
             merge(note("l", "abc"), note("r", "abc"), "", ""),
