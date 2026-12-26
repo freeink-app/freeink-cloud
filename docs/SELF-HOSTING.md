@@ -41,7 +41,7 @@ freeink-cloud delete <user>          # delete an account and its notes
 
 With Docker, put `docker compose exec server` in front of each. The server may be running.
 
-An account that is full keeps working on its devices, but new changes stay there. A client can delete notes for good, which frees their space at once. FreeInk has no button for that yet. Word notes need the most: each version is a whole file.
+An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most: each version is a whole file.
 
 ## Settings
 

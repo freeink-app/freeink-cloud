@@ -4,7 +4,7 @@ The optional cloud for [FreeInk](https://github.com/freeink-app/freeink), the fr
 
 - **Optional.** FreeInk works completely without it, and without a connection.
 - **Private.** Notes are encrypted on your device. The server cannot read them, and neither can the people who run it.
-- **Nothing gets lost.** Two devices may write on the same page, also offline. Both changes stay. What cannot be merged goes to the history on the server, and you are told. The app cannot show that history yet.
+- **Nothing gets lost.** Two devices may write on the same page, also offline. Both changes stay. What cannot be merged goes to the history on the server, and you are told. Older versions and deleted notes can be brought back.
 - **Yours.** Host it yourself with one command and the same code. No other company is needed.
 
 **Status: new.** FreeInk 1.17 and later can use it: **••• → FreeInk Cloud…**. There is no public server, so you need your own or that of somebody you know. The [user guide](https://freeink.huythedev.com/guide.html#cloud) has the part of the app. Keep the automatic backup of FreeInk on, and do not trust any cloud with your only copy.
