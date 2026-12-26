@@ -1,0 +1,16 @@
+[package]
+name = "freeink-library"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license = "MIT"
+description = "The library of the FreeInk app, as FreeInk Cloud needs it"
+
+[dependencies]
+freeink-sync.workspace = true
+rusqlite = { workspace = true, features = ["blob"] }
+serde_json.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

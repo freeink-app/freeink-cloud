@@ -2,9 +2,9 @@
 
 Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeInk 1.16.1 (`9470df7`, the commit of the tag).
 
-- Stage 1, the server and `freeink-sync`: in progress.
-- Stage 2, the desktop app (section 10): not started, needs a go-ahead.
-- Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started.
+- Stage 1, the server and `freeink-sync`: done.
+- Stage 2, the desktop app (section 10): done, and in FreeInk since 1.17.0.
+- Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started. Until then the app cannot show the history, and only an administrator can delete an account (`freeink-cloud delete`).
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
 
@@ -173,8 +173,9 @@ Backups do not depend on sync:
 - **Objects**: a folder or S3, in one small module. `object_store` does not flush local files to disk and brings many dependencies, so S3 uses `rusty-s3` to sign requests and `ureq` to send them, which FreeInk uses already.
 - No Redis, queue, Kubernetes or microservices.
 
-Two crates here:
+Three crates here:
 - `freeink-sync`: messages, encryption, merge and queue logic. No network, database or threads, so web and mobile can use it. It works on raw JSON, which is how unknown data survives.
+- `freeink-library`: `freeink.db` of the desktop app as a library for `freeink-sync` (section 10). It is here because the simulator tests it, and to keep the change in the desktop app small.
 - `freeink-cloud`: the server and its commands. Separate modules for HTTP, accounts, sync rules, database and objects.
 
 Sharing with FreeInk:
@@ -194,15 +195,56 @@ Sharing with FreeInk:
 8. Linked files, window state and settings stay on the device.
 9. The privacy page, README and Store texts say that notes stay on the computer. They must change with that release.
 
-Measured for point 5 with 200 pages of 300 lines (465 KB each), SQLite with the settings of the app, on this Mac. One save, median of 3:
+How `freeink-library` follows what the app writes:
+- Turning the cloud on adds tables and triggers to `freeink.db`, all with names that begin with `cloud_`. Turning it off removes them. The app writes its notes as before, and so does an older one with the same library.
+- A trigger notes the id of each page that is written, and keeps its text from before the first change: that is the common version for merging. Every other page is its own common version, so nothing is stored twice.
+- The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the worker tells the app what it will write. The app saves the note first, or refuses while somebody writes there. Afterwards it hears whether the note was written.
+- A note in which nobody wrote yet, such as the welcome note of a new computer, is not sent until it is changed. Otherwise every computer would add one.
+- At the first contact every page and item gets an id. That takes one short transaction for each page, so a save of the app never waits long.
 
-| | One page changed | Page added in front | File grows |
+How the app uses it:
+- A thread for each look at the server does all of the work and ends. Nothing runs in between.
+- The account and its key are in `cloud/account.json` beside the library, because copies of the library go to USB drives and cloud folders.
+- A closed note is written at once, and the app then reads its title and size for the list. For the open note the window waits until no stroke, text box or eraser is in use. It takes over only the pages that changed. View and selection stay, and the change goes into all undo steps, so undo takes back only what was done here.
+- An open Word file is sent when it is closed, or an hour after its first change that is not sent.
+- When the app ends, it sends the last changes for at most 10 seconds, and not at all if the last try failed.
+- A new version of FreeInk does not touch the library before its first window was shown, so its updater can still go back.
+
+Traps that the simulator found, each with a test now:
+- The app saves with `INSERT OR REPLACE`. SQLite then also replaces in the statements of a trigger, even with `OR IGNORE`. The common version would be the one before the last save.
+- A new page that is on its way has no common version yet, even if it is not marked as changed.
+- What is undone while it is on its way looks like the common version, and has to be sent again all the same.
+- The app saves the open note also when nothing in it is different, at its end for example. That is not a change.
+- A save that reads first and then writes fails at once with "database is locked" if the other connection wrote in between, however long it may wait. It has to ask for the right to write first.
+
+Measured with the saving code of the app and a note of 200 pages with 300 lines (472 KB each), on this Mac. One save, median of 5:
+
+| | One page changed | Page added in front | Front page deleted |
 |---|---|---|---|
-| Today, cloud off | 4 ms | 260 ms | 0 |
-| Triggers that copy the old text | 6 ms | 700 ms | 96 MB until it is sent |
-| Triggers, and rows are moved | 6 ms | 28 ms | 0 |
+| FreeInk 1.16, cloud off | 6 ms | 489 ms | 446 ms |
+| The same, cloud on | 8 ms | 639 ms | 620 ms |
+| Rows are moved (point 5), cloud off | 6 ms | 56 ms | 60 ms |
+| The same, cloud on | 9 ms | 52 ms | 50 ms |
 
-This is SQLite alone, without the app. Stage 2 repeats it in the app with cloud on, and it is one of its acceptance tests. Saving runs on the UI thread, so even today's 260 ms can be felt.
+- Turning on takes 15 ms for this note, the first contact 0.8 s, or 1.8 s if its pages have no ids. The peak is 41 MB of memory for the whole process.
+
+Measured in the app (release build without a window, this Mac, frames of 1420 × 920 points on a display with two pixels a point). Somebody writes all the time while a note of 200 pages with 250 lines each goes to the cloud for the first time, which took 6.5 s:
+
+| | Cloud off | Cloud on |
+|---|---|---|
+| Frames while it is sent, p99 / slowest | | 1.3 / 1.9 ms |
+| All other frames, p50 / p99 | 1.6 / 3.3 ms | 1.6 / 3.3 ms |
+| A frame that saves, 3 and 4 of them | 14–17 ms | 19–37 ms |
+| The same save alone, median of 60 | 8 ms | 10 ms |
+| Every tenth save, when SQLite moves its log into the library | 11–14 ms | 14–25 ms |
+| Peak of memory | 309–334 MB | 322–327 MB |
+| Processor while it is sent | | about one core |
+| Size of the program | 70.9 MB | 72.7 MB |
+
+- With the cloud off, scrolling, opening, saving and backing up take as long as in 1.16.2 (parts `page`, `scroll` and `library` of `bench/native.rs`). Moving the pen takes 0.29 instead of 0.25 ms on a full page. It takes the same without any call of the cloud's code, and released versions differ as much.
+- **A save takes longer with the cloud on.** The triggers write, too: which page changed, and its text from before the first change. Saves run between two strokes, a second after the last change or every 10 s, so this can cost one or two frames there and none while the pen is down.
+- The first measurement showed a peak 131 MB higher: the open note was read again while undo still held its old pages.
+- Not measured: frames and ink delay in a real window, and Windows. The numbers are from 1.16.2, before the speed-ups that came into the app since.
 
 ## 11. Protocol, performance, observability
 
@@ -214,7 +256,7 @@ This is SQLite alone, without the app. Stage 2 repeats it in the app with cloud 
 - Logs: route name, status, duration, bytes, request id. Never names, tokens, hashes, bodies or IP addresses.
 
 Measured with synthetic ink: a page of 300 strokes is 472 KB of JSON and 131 KB compressed. One stroke is about 0.5 KB.
-- So a push waits 30 s after the last save, or 2 min during steady writing. Word files wait until closed, or 10 min.
+- So a push waits 30 s after the last save, or 2 min during steady writing. Word files wait until closed, or an hour.
 - Sending only changed items would save more, but adds a second path. Decide after measuring real use.
 
 Acceptance targets for the server, measured on this Mac (release build, disk flushed for every push, each push with 130 KB of upload before it):
@@ -227,9 +269,9 @@ Acceptance targets for the server, measured on this Mac (release build, disk flu
 - 10,000 users with 30 pushes a day need 4 per second. That it runs on 2 cores of a rented server is not measured yet.
 - 200 uploads of 8 MB at once take 175 MB of memory. The target is 256 MB.
 
-Acceptance targets for the app, to be measured in stage 2:
+Acceptance targets for the app. Section 10 has the numbers. All are met but for the frames that save, and the ink delay in a real window is not measured:
 - Cloud off: no difference in `bench/run.mjs`. Cloud on: frame times and ink delay within its normal variation.
-- At most 40 MB more memory and one core while uploading, one request per 10 min when idle.
+- At most 40 MB more memory and one core while uploading, one request per 10 min when idle (the simulator checks that a look without changes is one request).
 
 ## 12. Operations, cost, license
 
@@ -284,3 +326,6 @@ The sections above are up to date. These are the places where they differ from w
 - Section 9: `rusty-s3` and `ureq` instead of `object_store`.
 - Section 10: rows are moved, not rewritten.
 - Section 11: no IP addresses in the log at all.
+- Section 10: the part for `freeink.db` is a crate here, `freeink-library`, and not code in the desktop app.
+- Section 4: a push that is sent again gets the answer of the first one, also if some of its revisions have left the history since. Before, that was an error, and a note that somebody had deleted meanwhile came back.
+- Section 4: without a common version, a Word file counts more than none. And when a restored server lacks a file that is gone here, too, the old version goes to the history without it. Before, that note was never sent again.

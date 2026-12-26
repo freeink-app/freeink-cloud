@@ -27,8 +27,9 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is buil
 ## Where things are
 
 - `crates/freeink-sync` (MIT): messages, encryption, merging and the client's side. No network, database or threads.
+- `crates/freeink-library` (MIT): `freeink.db` of the desktop app as the library of a client. Tables and triggers are in `schema.rs`.
 - `crates/freeink-cloud` (AGPL-3.0): the server and its commands.
-- `crates/freeink-cloud/tests/devices`: several devices with random edits, a bad network and crashes. Run it with other seeds after every change to merging or syncing: `SEEDS=100..200 cargo test --test devices`.
+- `crates/freeink-cloud/tests/devices`: several devices with random edits, a bad network and crashes. It compares `freeink-library` with a library in memory at every step. Run it with other seeds after every change to merging, syncing or either library: `SEEDS=100..200 cargo test --test devices`.
 - A shortcut with a known limit has a comment `shortcut: <the limit>, <when to change it>`.
 
 ## Before a commit

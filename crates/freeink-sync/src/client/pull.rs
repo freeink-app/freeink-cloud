@@ -451,7 +451,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             for n in 0..pieces(from.size) {
                 picture.extend(self.file_piece(from, n)?);
             }
-            self.library.set_file_ref(&id, from)?;
+            self.library.set_file_ref(&id, Some(from))?;
             pictures.insert(id, picture);
         }
         let read = |id: &str| pictures.get(id).cloned().ok_or(Error::Damaged("a picture"));
@@ -474,7 +474,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         if self.library.staged(file)? != from.size {
             return Err(Error::Damaged("a file"));
         }
-        self.library.set_file_ref(file, from)
+        self.library.set_file_ref(file, Some(from))
     }
 }
 

@@ -375,6 +375,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64",
+ "freeink-library",
  "freeink-sync",
  "futures-util",
  "getrandom 0.4.4",
@@ -391,6 +392,16 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "uuid",
+]
+
+[[package]]
+name = "freeink-library"
+version = "0.1.0"
+dependencies = [
+ "freeink-sync",
+ "rusqlite",
+ "serde_json",
  "uuid",
 ]
 

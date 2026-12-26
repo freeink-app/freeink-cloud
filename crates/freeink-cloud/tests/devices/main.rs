@@ -10,6 +10,7 @@
 mod common;
 mod writer;
 
+use common::disk::Disk;
 use common::library::{Note, Program, Shared};
 use common::{Folder, Random, Server, config};
 use freeink_cloud::{backup, now};
@@ -56,10 +57,13 @@ struct Network {
     faults: usize,
     late: Vec<(&'static str, String, Option<String>, Vec<u8>)>,
     program: Program,
+    /// How many requests there were.
+    count: usize,
 }
 
 impl Http for Network {
     fn send(&mut self, r: Request) -> Result<(u16, Vec<u8>), String> {
+        self.count += 1;
         if self.faults > 0 && self.random.chance(8) {
             // The user goes on while the client waits for the server.
             write(&self.world, &self.library, &mut self.random, &self.program);
@@ -244,6 +248,7 @@ fn run(plan: Plan) {
         random: Random(random.below(usize::MAX) as u64),
         faults: 0,
         late: Vec::new(),
+        count: 0,
         program: program.clone(),
     };
     for n in 0..3 {
@@ -269,13 +274,20 @@ fn run(plan: Plan) {
         world.devices.borrow_mut().push(Some(device));
     }
 
+    let mut before = Vec::new();
     if seed.is_multiple_of(3) {
         let devices = world.devices.borrow();
         let libraries = devices.iter().flatten().take(2);
         let libraries: Vec<_> = libraries
             .map(|d| (d.library.clone(), d.key.clone()))
             .collect();
-        copies(&world, &mut random, &libraries);
+        before = copies(&world, &mut random, &libraries);
+    }
+    for (n, device) in world.devices.borrow().iter().flatten().enumerate() {
+        let notes = before.get(n..=n).unwrap_or_default();
+        // One of them is a FreeInk that does not know about the cloud.
+        let disk = Disk::new(&at(&format!("{n}.db")), &device.key, notes, n == 1);
+        device.library.0.borrow_mut().disk = Some(disk);
     }
 
     // What a restored server cannot get back.
@@ -289,7 +301,7 @@ fn run(plan: Plan) {
             }
             device.api.http.faults = if random.chance(70) { plan.faults } else { 0 };
             match device.sync() {
-                Ok(report) => assert_eq!(report.problem, None),
+                Ok(report) => assert_eq!(report.problem, None, "seed {seed}"),
                 Err(Error::Offline(_) | Error::Library(_)) => {}
                 Err(e) => panic!("{e:?}"),
             }
@@ -353,6 +365,13 @@ fn run(plan: Plan) {
     world.each(|device| device.program.old.set(false));
     world.each(last);
     compare(&world, seed);
+    // Looking for changes costs one request when there are none.
+    world.each(last);
+    world.each(|device| {
+        device.api.http.count = 0;
+        last(device);
+        assert_eq!(device.api.http.count, 1, "seed {seed}");
+    });
 
     world.with(0, |device| {
         // What lost a conflict is in a copy. The history has more than that, but nobody would look
@@ -378,6 +397,11 @@ fn run(plan: Plan) {
         backup::check(&world.server.borrow().cloud.config).unwrap(),
         0
     );
+    world.each(|device| {
+        let state = device.library.0.borrow();
+        state.disk.iter().for_each(Disk::turn_off);
+        state.check();
+    });
 }
 
 /// All devices have the same, as far as their program knows it.

@@ -1,6 +1,7 @@
 //! A server without a network, and a library in memory that behaves like the one of FreeInk.
 #![allow(dead_code)] // each test uses a part of it
 
+pub mod disk;
 pub mod library;
 pub mod user;
 

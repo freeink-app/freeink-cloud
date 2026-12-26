@@ -65,7 +65,7 @@ fn vectors_fit() {
 
     let pages = all["page_ids"]["pages"].as_array().unwrap();
     assert_eq!(
-        page_ids(pages, &account),
+        page_ids(pages.iter().cloned(), &account),
         read::<Vec<Uuid>>(&all["page_ids"]["ids"])
     );
 

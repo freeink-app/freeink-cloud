@@ -338,6 +338,10 @@ pub fn manifests(
     changed_there: impl Fn(&str) -> bool,
 ) -> Merged {
     let (mut doc, lost) = fields(base, local, remote, &["pages"]);
+    if base.is_none() && doc.get("word").is_none_or(Value::is_null) {
+        // Without a common version, nobody can say that the other side took the file away.
+        doc.extend(local.get("word").map(|word| ("word".into(), word.clone())));
+    }
     let list = |v: Option<&Value>| -> Vec<String> {
         let pages = v.and_then(|v| v.get("pages")?.as_array());
         let pages = pages.into_iter().flatten().filter_map(Value::as_str);
@@ -524,6 +528,18 @@ mod tests {
         let room = pdf(json!([5]), json!([]));
         assert_eq!(pages(Some(&base), &base, &room).doc, room);
         assert_eq!(pages(Some(&base), &local, &base).doc, local);
+    }
+
+    #[test]
+    fn a_word_file_stays_without_a_common_version() {
+        let note = |word: Value| json!({"title": "t", "word": word, "pages": []});
+        let merge = |local, remote| {
+            let merged = manifests(None, &note(local), &note(remote), |_| false, |_| false);
+            merged.doc["word"].clone()
+        };
+        assert_eq!(merge(json!("a"), Value::Null), "a");
+        assert_eq!(merge(Value::Null, json!("a")), "a");
+        assert_eq!(merge(json!("a"), json!("b")), "b"); // and the client keeps a second note
     }
 
     #[test]

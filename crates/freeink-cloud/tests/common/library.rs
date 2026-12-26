@@ -1,8 +1,11 @@
 //! What the library of FreeInk does, in memory: every method of `Library` is one transaction.
+//! With a `Disk` it also compares all answers with those of the real one.
 
+use super::disk::{Disk, files_of};
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, LocalNote, Position, Record};
 use freeink_sync::content::{Common, FileRef, Reader};
+use freeink_sync::merge::same;
 use freeink_sync::wire::{Digest, MANIFEST};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -32,20 +35,45 @@ pub struct State {
     versions: u64,
     /// The program ends after so many steps, before or after the last one is written.
     pub crash_in: Option<(usize, bool)>,
+    pub disk: Option<Disk>,
 }
 
 impl State {
-    /// The user or the program saves a note.
-    pub fn save(&mut self, note: Uuid, parts: impl IntoIterator<Item = Uuid>) {
+    /// The program saves a note, and drops the files that it does not show any more.
+    pub fn save(&mut self, id: Uuid, parts: impl IntoIterator<Item = Uuid>) {
+        self.touch(id, parts);
+        let note = &self.notes[&id];
+        let used: BTreeSet<&str> = files_of(note).collect();
+        self.files
+            .retain(|(note, file), _| *note != id || used.contains(&**file));
+        if let Some(disk) = &self.disk {
+            disk.save(id, note, &self.files);
+        }
+    }
+
+    fn touch(&mut self, note: Uuid, parts: impl IntoIterator<Item = Uuid>) {
         self.versions += 1;
-        let version = self.versions;
+        // Never one of the numbers of the disk.
+        let version = self.versions | 1 << 40;
         self.notes.get_mut(&note).unwrap().version = version;
         self.changed.entry(note).or_default().extend(parts);
     }
 
-    pub fn delete(&mut self, note: Uuid) {
-        self.notes.remove(&note);
-        self.changed.insert(note, [MANIFEST].into());
+    pub fn delete(&mut self, id: Uuid) {
+        self.notes.remove(&id);
+        self.files.retain(|(note, _), _| *note != id);
+        self.changed.insert(id, [MANIFEST].into());
+        if let Some(disk) = &self.disk {
+            disk.delete(id);
+        }
+    }
+
+    fn doc(&self, note: Uuid, part: Uuid) -> Option<&Value> {
+        let note = self.notes.get(&note)?;
+        match part {
+            MANIFEST => Some(&note.manifest),
+            part => note.pages.get(&part),
+        }
     }
 
     pub fn has_work(&self) -> bool {
@@ -67,21 +95,27 @@ impl State {
     }
 
     fn write(&mut self, id: Uuid, change: Change) {
+        let word = |note: Option<&Note>| Some(note?.manifest["word"].as_str()?.to_string());
+        let old_word = word(self.notes.get(&id));
         if change.keep_copy {
             let mut copy = self.notes[&id].clone();
             let title = copy.manifest["title"].as_str().unwrap_or_default();
             copy.manifest["title"] = json!(format!("{title} (other version)"));
             let new = Uuid::from_u128(id.as_u128() ^ u128::from(self.versions + 1));
+            let there = self.disk.iter().flat_map(Disk::ids);
+            let mut there = there.filter(|note| *note != id && !self.notes.contains_key(note));
+            let new = there.next().unwrap_or(new);
             let parts: Vec<Uuid> = copy.pages.keys().copied().chain([MANIFEST]).collect();
             self.notes.insert(new, copy);
             let files = self.files.iter().filter(|((note, _), _)| *note == id);
             let files = files.map(|((_, file), bytes)| ((new, file.clone()), bytes.clone()));
             let files: Vec<_> = files.collect();
             self.files.extend(files);
-            self.save(new, parts);
+            self.touch(new, parts);
         }
         if change.delete {
             self.notes.remove(&id);
+            self.files.retain(|(note, _), _| *note != id);
             self.changed.remove(&id);
         }
         for file in change.files {
@@ -104,7 +138,11 @@ impl State {
                 named.len(),
                 "the manifest names a missing page"
             );
-            self.save(id, []);
+            let new_word = word(self.notes.get(&id));
+            if let Some(old) = old_word.filter(|old| new_word.as_ref() != Some(old)) {
+                self.files.remove(&(id, old));
+            }
+            self.touch(id, []);
         }
         for (part, doc) in change.synced {
             match doc {
@@ -125,6 +163,16 @@ impl State {
     }
 }
 
+impl State {
+    /// The disk has the same notes.
+    pub fn check(&self) {
+        let Some(disk) = &self.disk else { return };
+        for id in self.notes.keys().chain(&disk.ids()) {
+            disk.check(*id, self.notes.get(id), &self.files);
+        }
+    }
+}
+
 pub fn page_ids(manifest: &Value) -> Vec<Uuid> {
     let pages = manifest["pages"].as_array().into_iter().flatten();
     pages
@@ -136,97 +184,133 @@ pub fn page_ids(manifest: &Value) -> Vec<Uuid> {
 #[derive(Clone, Default)]
 pub struct Shared(pub Rc<RefCell<State>>);
 
+/// The answer of the memory, after comparing it with that of the disk.
+macro_rules! both {
+    ($state:expr, $ours:expr, $ask:ident($($with:expr),*)) => {{
+        let ours = $ours;
+        if let Some(disk) = &$state.disk {
+            assert_eq!(disk.library.$ask($($with),*)?, ours);
+        }
+        Ok(ours)
+    }};
+}
+
 impl Library for Shared {
     fn position(&self) -> Result<Position, Error> {
-        Ok(self.0.borrow().position)
+        let state = self.0.borrow();
+        both!(state, state.position, position())
     }
 
     fn set_position(&mut self, position: Position) -> Result<(), Error> {
         let mut state = self.0.borrow_mut();
         state.crash(false)?;
         state.position = position;
+        if let Some(disk) = &mut state.disk {
+            disk.library.set_position(position)?;
+        }
         state.crash(true)
     }
 
     fn recorded(&self) -> Result<Vec<Uuid>, Error> {
-        Ok(self.0.borrow().records.keys().copied().collect())
+        let state = self.0.borrow();
+        both!(state, state.records.keys().copied().collect(), recorded())
     }
 
     fn waiting(&self) -> Result<Vec<Uuid>, Error> {
+        let notes: Vec<Uuid> = self.0.borrow().notes.keys().copied().collect();
+        for note in notes {
+            self.local(note)?; // which drops what was saved without a change
+        }
         let state = self.0.borrow();
         let changed = state.changed.iter().filter(|(_, parts)| !parts.is_empty());
         let work = state.records.iter().filter(|(_, r)| r.has_work());
         let all: BTreeSet<Uuid> = changed.map(|c| *c.0).chain(work.map(|w| *w.0)).collect();
-        Ok(all.into_iter().collect())
+        both!(state, all.into_iter().collect(), waiting())
     }
 
     fn record(&self, note: Uuid) -> Result<Record, Error> {
-        Ok(self
-            .0
-            .borrow()
-            .records
-            .get(&note)
-            .cloned()
-            .unwrap_or_default())
+        let state = self.0.borrow();
+        let ours = state.records.get(&note).cloned().unwrap_or_default();
+        both!(state, ours, record(note))
     }
 
-    fn local(&self, note: Uuid) -> Result<Option<LocalNote>, Error> {
-        let state = self.0.borrow();
-        Ok(state.notes.get(&note).map(|n| LocalNote {
+    fn local(&self, id: Uuid) -> Result<Option<LocalNote>, Error> {
+        let mut state = self.0.borrow_mut();
+        let ours = state.notes.get(&id).map(|n| LocalNote {
             version: n.version,
             modified: n.modified,
-            changed: state.changed.get(&note).cloned().unwrap_or_default(),
-        }))
+            changed: state.changed.get(&id).cloned().unwrap_or_default(),
+        });
+        let Some(disk) = &state.disk else {
+            return Ok(ours);
+        };
+        let there = disk.library.local(id)?;
+        assert_eq!(there.is_some(), ours.is_some());
+        if let (Some(ours), Some(there)) = (ours, &there) {
+            assert_eq!(there.modified, ours.modified);
+            let pending = state.records.get(&id).and_then(|r| r.pending.as_ref());
+            for part in there.changed.symmetric_difference(&ours.changed) {
+                // It was saved as it was before, or is not there any more. The memory always marks
+                // that, the disk if it cannot tell: while it is being sent, or if the program did
+                // not read all of it.
+                let now = state.doc(id, *part);
+                let sent =
+                    pending.and_then(|p| p.parts.iter().find(|s| s.part == *part && !s.copy));
+                let sent = sent.and_then(|s| s.content.as_ref());
+                let both = sent.or(state.synced.get(&(id, *part)));
+                let is_same = both.is_some_and(|both| {
+                    both.read.is_some() || now.is_some_and(|now| same(now, &both.doc))
+                });
+                assert!(now.is_none() || is_same, "{part}");
+            }
+            state.notes.get_mut(&id).unwrap().version = there.version;
+            state.changed.insert(id, there.changed.clone());
+        }
+        Ok(there)
     }
 
     fn doc(&self, note: Uuid, part: Uuid) -> Result<Option<Value>, Error> {
         let state = self.0.borrow();
-        let note = state.notes.get(&note);
-        Ok(note.and_then(|n| match part {
-            MANIFEST => Some(n.manifest.clone()),
-            part => n.pages.get(&part).cloned(),
-        }))
+        both!(state, state.doc(note, part).cloned(), doc(note, part))
     }
 
     fn synced(&self, note: Uuid, part: Uuid) -> Result<Option<Common>, Error> {
-        Ok(self.0.borrow().synced.get(&(note, part)).cloned())
+        let state = self.0.borrow();
+        let ours = state.synced.get(&(note, part)).cloned();
+        both!(state, ours, synced(note, part))
     }
 
     fn file_size(&self, note: Uuid, file: &str) -> Result<Option<u64>, Error> {
-        Ok(self
-            .0
-            .borrow()
-            .files
-            .get(&(note, file.into()))
-            .map(|f| f.len() as u64))
+        let state = self.0.borrow();
+        let bytes = state.files.get(&(note, file.into()));
+        both!(state, bytes.map(|f| f.len() as u64), file_size(note, file))
     }
 
     fn read_file(&self, note: Uuid, file: &str, from: u64, len: usize) -> Result<Vec<u8>, Error> {
         let state = self.0.borrow();
-        let file = state
-            .files
-            .get(&(note, file.into()))
-            .ok_or(Error::Damaged("a file"))?;
-        let from = from as usize;
-        Ok(file[from..file.len().min(from + len)].to_vec())
+        let bytes = state.files.get(&(note, file.into()));
+        let bytes = bytes.ok_or(Error::Damaged("a file"))?;
+        let piece = bytes[from as usize..bytes.len().min(from as usize + len)].to_vec();
+        both!(state, piece, read_file(note, file, from, len))
     }
 
     fn file_ref(&self, file: &str) -> Result<Option<FileRef>, Error> {
-        Ok(self.0.borrow().refs.get(file).cloned())
+        let state = self.0.borrow();
+        both!(state, state.refs.get(file).cloned(), file_ref(file))
     }
 
-    fn set_file_ref(&mut self, file: &str, to: &FileRef) -> Result<(), Error> {
-        self.0.borrow_mut().refs.insert(file.into(), to.clone());
-        Ok(())
+    fn set_file_ref(&mut self, file: &str, to: Option<&FileRef>) -> Result<(), Error> {
+        let mut state = self.0.borrow_mut();
+        state.refs.remove(file);
+        state.refs.extend(to.map(|to| (file.into(), to.clone())));
+        let disk = state.disk.as_mut();
+        disk.map_or(Ok(()), |disk| disk.library.set_file_ref(file, to))
     }
 
     fn staged(&self, file: &str) -> Result<u64, Error> {
-        Ok(self
-            .0
-            .borrow()
-            .staged
-            .get(file)
-            .map_or(0, |f| f.len() as u64))
+        let state = self.0.borrow();
+        let ours = state.staged.get(file).map_or(0, |f| f.len() as u64);
+        both!(state, ours, staged(file))
     }
 
     fn stage(&mut self, file: &str, from: u64, bytes: &[u8]) -> Result<(), Error> {
@@ -236,7 +320,8 @@ impl Library for Shared {
         staged.truncate(from as usize);
         assert_eq!(staged.len() as u64, from);
         staged.extend(bytes);
-        Ok(())
+        let disk = state.disk.as_mut();
+        disk.map_or(Ok(()), |disk| disk.library.stage(file, from, bytes))
     }
 
     fn apply(
@@ -248,12 +333,17 @@ impl Library for Shared {
         let mut state = self.0.borrow_mut();
         state.crash(false)?;
         let now = state.notes.get(&note).map(|n| n.version);
-        if version.is_some_and(|version| version != now) {
-            return Ok(false);
+        let fits = version.is_none_or(|version| version == now);
+        if let Some(disk) = &mut state.disk {
+            assert_eq!(disk.library.apply(note, version, change.clone())?, fits);
         }
-        state.write(note, change);
-        state.crash(true)?;
-        Ok(true)
+        if fits {
+            state.write(note, change);
+            let disk = state.disk.iter();
+            disk.for_each(|disk| disk.check(note, state.notes.get(&note), &state.files));
+            state.crash(true)?;
+        }
+        Ok(fits)
     }
 }
 
