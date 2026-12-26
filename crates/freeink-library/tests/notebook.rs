@@ -58,7 +58,7 @@ impl App {
 
     fn save_row(&self, note: Uuid, json: Value) {
         let sql = "INSERT INTO notes VALUES (?1, 't', 1, 2, ?2, 'linked')
-            ON CONFLICT (id) DO UPDATE SET json = excluded.json";
+            ON CONFLICT (id) DO UPDATE SET json = excluded.json, modified = modified + 1";
         let values = params![note.to_string(), json.to_string()];
         self.conn.execute(sql, values).unwrap();
     }
@@ -173,6 +173,11 @@ fn some_notes_wait_until_somebody_writes_in_them() {
     let library = app.library(&Key::random());
     assert_eq!(library.waiting().unwrap(), [other]);
     assert_eq!(app.pages(NOTE), before);
+    // The app saves the open note when it ends, also if nobody wrote in it.
+    app.conn
+        .execute("UPDATE notes SET json = json", [])
+        .unwrap();
+    assert_eq!(library.waiting().unwrap(), [other]);
     app.save(NOTE, &[(0, page(1, "Welcome!"))]);
     assert_eq!(library.waiting().unwrap(), [NOTE, other]);
 

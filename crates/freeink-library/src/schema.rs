@@ -22,11 +22,11 @@ pub fn create() -> String {
              AND NOT EXISTS (SELECT 1 FROM cloud_synced c WHERE c.note = {note} AND c.part = {part})"
         )
     };
-    let saved = |row: &str| {
+    let saved = |row: &str, really: &str| {
         format!(
             "INSERT INTO cloud_notes (note) SELECT {row}.id
                 WHERE NOT EXISTS (SELECT 1 FROM cloud_notes WHERE note = {row}.id);
-             UPDATE cloud_notes SET version = version + 1 WHERE note = {row}.id;"
+             UPDATE cloud_notes SET version = version + 1 WHERE note = {row}.id AND {really};"
         )
     };
     let touched = "INSERT INTO cloud_changed (note, part) SELECT NEW.id, ''
@@ -35,7 +35,8 @@ pub fn create() -> String {
         "CREATE TABLE cloud_state (position TEXT NOT NULL);
          CREATE TABLE cloud_notes (
              note TEXT PRIMARY KEY,
-             version INTEGER NOT NULL DEFAULT 0, -- another one after every save
+             -- Another one after every save. Below 0, the note waits until somebody writes in it.
+             version INTEGER NOT NULL DEFAULT 0,
              record TEXT,
              busy INTEGER NOT NULL DEFAULT 0
          );
@@ -83,20 +84,22 @@ pub fn create() -> String {
                      WHERE note = NEW.note_id AND part = {new});
          END;
          CREATE TRIGGER cloud_adds AFTER INSERT ON notes WHEN {loud} BEGIN
-             {saved_new} {touched}
+             {added} {touched}
          END;
          CREATE TRIGGER cloud_saves AFTER UPDATE ON notes WHEN {loud} BEGIN
-             {saved_new} {touched}
+             {saved} {touched}
          END;
          CREATE TRIGGER cloud_deletes AFTER DELETE ON notes WHEN {loud} BEGIN
-             {saved_old}
+             {deleted}
              DELETE FROM cloud_synced WHERE note = OLD.id;
              DELETE FROM cloud_changed WHERE note = OLD.id;
              INSERT INTO cloud_changed (note, part, sure) VALUES (OLD.id, '', 1);
          END;",
         unchanged_old = unchanged("o.note_id", &old),
-        saved_new = saved("NEW"),
-        saved_old = saved("OLD"),
+        added = saved("NEW", "1"),
+        // The app also saves notes in which nobody wrote.
+        saved = saved("NEW", "(version >= 0 OR NEW.modified != OLD.modified)"),
+        deleted = saved("OLD", "1"),
     )
 }
 
