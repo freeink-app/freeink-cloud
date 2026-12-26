@@ -8,6 +8,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod history;
 mod writer;
 
 use common::disk::Disk;
@@ -146,15 +147,18 @@ impl World {
 }
 
 impl Device {
-    fn sync(&mut self) -> Result<Report, Error> {
-        let mut client = Client {
+    fn client(&mut self) -> Client<'_, Shared, Network> {
+        Client {
             library: &mut self.library,
             api: &mut self.api,
             reader: &self.program,
             key: &self.key,
             program: if self.program.old.get() { "1" } else { "2" },
-        };
-        client.sync()
+        }
+    }
+
+    fn sync(&mut self) -> Result<Report, Error> {
+        self.client().sync()
     }
 
     fn write(&mut self) {
@@ -300,10 +304,17 @@ fn run(plan: Plan) {
                 device.library.0.borrow_mut().crash_in = Some(steps);
             }
             device.api.http.faults = if random.chance(70) { plan.faults } else { 0 };
-            match device.sync() {
-                Ok(report) => assert_eq!(report.problem, None, "seed {seed}"),
-                Err(Error::Offline(_) | Error::Library(_)) => {}
-                Err(e) => panic!("{e:?}"),
+            let looks_back = random.chance(5);
+            let synced = device.sync().and_then(|report| {
+                assert_eq!(report.problem, None, "seed {seed}");
+                match looks_back {
+                    true => device.bring_something_back(),
+                    false => Ok(()),
+                }
+            });
+            match synced {
+                Ok(()) | Err(Error::Offline(_) | Error::Library(_)) => {}
+                Err(e) => panic!("seed {seed}: {e:?}"),
             }
             device.library.0.borrow_mut().crash_in = None;
         });

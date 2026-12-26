@@ -4,7 +4,8 @@ Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeIn
 
 - Stage 1, the server and `freeink-sync`: done.
 - Stage 2, the desktop app (section 10): done, and in FreeInk since 1.17.0.
-- Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started. Until then the app cannot show the history, and only an administrator can delete an account (`freeink-cloud delete`).
+- Stage 3, recovery and ownership of data: done here. The app has it from the release after 1.17.0 on.
+- Stage 4, hardening for production: not started.
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
 
@@ -85,6 +86,7 @@ Pull:
 Merge, on the client, from common version, local and remote:
 - Added on either side: keep both. Deleted on one side and untouched on the other: delete.
 - Deleted on one side, edited on the other: keep the edited one. The same rule brings back a deleted note.
+- Pages that both sides together deleted, each of them some: all of them stay, because a note has at least one page.
 - Same item erased on both sides: keep all eraser marks. That holds as long as the line is in one piece. For a line that was cut, see section 3.
 - The order of items and pages is that of the server, and what is new here stays behind the thing that it followed. If only this side moved things, its order counts.
 - Same text edited on both sides: keep both texts.
@@ -153,7 +155,10 @@ The server still sees: user name, IP address, device names, number and size of n
 - They count from when a revision was **replaced**, not from when it was made. Otherwise a page that was fine for a year and is damaged today would lose its good version tomorrow.
 - Deleted notes can be restored for 30 days. All periods are configurable.
 - **Deleting for good** (`POST /v1/notes/forget`) does at once what would happen later: a deleted note loses all content, and any other note its old versions. The space is free with the answer. Backups still have the content until they expire.
-- Restoring creates a new revision, so it can be undone as well.
+- **Bringing a version back makes a new note** with the title and the time of that version. The present note and its history stay as they are, on every device, so nothing has to be undone. A deleted note comes back in the same way, as it was at last.
+- A version is everything that one push left behind. The server thins out each page for itself, so an old version may lack the exact revision of a page. Then the page is the one before it, or else the one after. Pages that are gone altogether are counted, and the user is told.
+- What lost a conflict is a version, too. It says on which device it was, and that the note does not have it.
+- Looking at the history needs one request for each page, and the list of deleted notes one for each note that was ever deleted. The client can do that with the server of stage 1.
 - An object is removed when no revision needs it and it is older than 7 days, so uploads in progress are safe.
 
 Backups do not depend on sync:
@@ -201,6 +206,12 @@ How `freeink-library` follows what the app writes:
 - The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the worker tells the app what it will write. The app saves the note first, or refuses while somebody writes there. Afterwards it hears whether the note was written.
 - A note in which nobody wrote yet, such as the welcome note of a new computer, is not sent until it is changed. Otherwise every computer would add one.
 - At the first contact every page and item gets an id. That takes one short transaction for each page, so a save of the app never waits long.
+
+History and account (stage 3):
+- "Earlier versions" in the menu of a note shows the page that changed in each version, and the others. A Word file has to be brought back to be read.
+- A new password and a new recovery code need the password. Signing out all other devices is chosen at first, because most people change a password when somebody else may know it.
+- Before the account is deleted, the app gets the newest notes. If that fails, it says that perhaps not all of them are on this computer. Then everything on the server goes, and the notes here and on the other devices stay.
+- All notes in one go, as files that need no server: that is "All notes backup" under "Export" in the app, which was there before.
 
 How the app uses it:
 - A thread for each look at the server does all of the work and ends. Nothing runs in between.
@@ -330,4 +341,6 @@ The sections above are up to date. These are the places where they differ from w
 - Section 10: the part for `freeink.db` is a crate here, `freeink-library`, and not code in the desktop app.
 - Section 4: a push that is sent again gets the answer of the first one, also if some of its revisions have left the history since. Before, that was an error, and a note that somebody had deleted meanwhile came back.
 - Section 4: without a common version, a Word file counts more than none. And when a restored server lacks a file that is gone here, too, the old version goes to the history without it. Before, that note was never sent again.
+- Section 8: an old version comes back as a new note, not as a new revision of the same note. Nobody has to know which of two changes counts, and the present version cannot get lost.
+- Section 4: a note keeps its pages when two devices together deleted all of them. Before, such a note had none, and FreeInk 1.17.0 ends when it is open.
 - Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.

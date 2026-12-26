@@ -16,7 +16,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
 impl<L: Library, H: Http> Client<'_, L, H> {
-    fn all_changes(&mut self, mut after: u64) -> Result<(Vec<Revision>, Changes), Error> {
+    pub(super) fn all_changes(
+        &mut self,
+        mut after: u64,
+    ) -> Result<(Vec<Revision>, Changes), Error> {
         let mut newest = HashMap::new();
         loop {
             let changes = self.api.changes(after)?;
@@ -244,7 +247,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
     }
 
     /// The content of a revision, with its pictures. `None` if it deletes the part.
-    fn open(&mut self, revision: &Revision) -> Result<Option<Part>, Error> {
+    pub(super) fn open(&mut self, revision: &Revision) -> Result<Option<Part>, Error> {
         let mut objects = Vec::new();
         for hash in &revision.body {
             objects.push(self.api.get(*hash)?);
@@ -420,23 +423,40 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             _ => change.mark.push(MANIFEST),
         }
 
-        let brought = change.local.iter().map(|(_, page)| page);
-        let mut files: BTreeSet<String> = brought.filter_map(pdf_of).map(String::from).collect();
-        files.extend(file(Some(&doc)));
-        for file in files {
-            if self.library.file_size(note, &file)?.is_none() {
-                let known = self.library.file_ref(&file)?;
-                let from = refs.get(&file).cloned().or(known);
-                self.download(&file, &from.ok_or(Error::Damaged("a file is missing"))?)?;
-                change.files.push(file);
-            }
-        }
         change.local.push((MANIFEST, doc));
+        self.fetch_files(note, note, &refs, &mut change)?;
         change
             .synced
             .push((MANIFEST, remote.map(|doc| Common { doc, read: None })));
         change.record = Some(record);
         Ok((change, conflict))
+    }
+
+    /// Gets the files that `change` brings to a note and that it does not have. Perhaps they are in
+    /// another one here.
+    pub(super) fn fetch_files(
+        &mut self,
+        note: Uuid,
+        other: Uuid,
+        refs: &BTreeMap<String, FileRef>,
+        change: &mut Change,
+    ) -> Result<(), Error> {
+        let docs = change.local.iter();
+        let named = docs.filter_map(|(part, doc)| match *part {
+            MANIFEST => doc.get("word")?.as_str(),
+            _ => pdf_of(doc),
+        });
+        let files: BTreeSet<String> = named.map(String::from).collect();
+        for file in files {
+            if self.library.file_size(note, &file)?.is_none() {
+                let known = self.library.file_ref(&file)?;
+                let from = refs.get(&file).cloned().or(known);
+                let from = from.ok_or(Error::Damaged("a file is missing"))?;
+                self.stage(other, &file, &from)?;
+                change.files.push(file);
+            }
+        }
+        Ok(())
     }
 
     fn fetch_pictures(&mut self, part: &mut Part) -> Result<(), Error> {
@@ -465,11 +485,17 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         Key::from_text(&from.key)?.open(&file_place(n, count), &sealed)
     }
 
-    fn download(&mut self, file: &str, from: &FileRef) -> Result<(), Error> {
+    /// Takes a file from this note, or from the server if it is not there.
+    fn stage(&mut self, note: Uuid, file: &str, from: &FileRef) -> Result<(), Error> {
+        let is_here = self.library.file_size(note, file)? == Some(from.size);
         let done = self.library.staged(file)?;
         for n in pieces(done)..pieces(from.size) {
-            let piece = self.file_piece(from, n)?;
-            self.library.stage(file, (n * PIECE) as u64, &piece)?;
+            let start = (n * PIECE) as u64;
+            let piece = match is_here {
+                true => self.library.read_file(note, file, start, PIECE)?,
+                false => self.file_piece(from, n)?,
+            };
+            self.library.stage(file, start, &piece)?;
         }
         if self.library.staged(file)? != from.size {
             return Err(Error::Damaged("a file"));
@@ -500,7 +526,7 @@ fn learn(record: &Record, parts: &[Revision]) -> Change {
     change
 }
 
-fn set_page_ids(manifest: &mut Value, pages: &[Uuid]) {
+pub(super) fn set_page_ids(manifest: &mut Value, pages: &[Uuid]) {
     if let Some(fields) = manifest.as_object_mut() {
         let ids = pages.iter().map(|p| Value::String(p.to_string()));
         fields.insert("pages".into(), Value::Array(ids.collect()));

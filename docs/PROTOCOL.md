@@ -210,13 +210,21 @@ Sequence numbers jump ahead with every restore, so a number is never used twice.
 
 **Another layout**: if `pdf` differs, for example because room was made between the lines, ink of one side would lie on the wrong words. The page of the server stays, and the local one becomes a new page behind it.
 
-**Pages**: one that one side deleted stays if the other side changed it.
+**Pages**: one that one side deleted stays if the other side changed it. If no page would be left, all pages of `base` stay that either side still has, in their old order.
 
 **Word files** cannot be merged. If both sides changed it, the local note becomes a second note.
 
 **Without a common version**: items with the same content are the same item, whatever their ids. The rest of both sides stays.
 
 Whenever something local is not in the result, send the local version as a `copy`, and tell the user.
+
+## Showing the history
+
+- A push has one `seq`, so all revisions with the same `seq` belong together: a version. One with `copy` is a version of its own.
+- The note at a version: for each part the newest revision without `copy` up to that `seq`. The manifest names the pages.
+- Old revisions become fewer, for each part on its own. If a page has none that is old enough any more, show the oldest one that is left. Say so if it has none at all.
+- To bring a version back, send it as a new note with a new id. Then the present one cannot get lost.
+- A deleted note is one whose newest manifest has no `body`. Its history has the last content until it is removed.
 
 ## Versions
 

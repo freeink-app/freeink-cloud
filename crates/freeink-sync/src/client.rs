@@ -3,6 +3,7 @@
 //! Everything that must survive a crash is in the library, and `Library::apply` writes it in one
 //! step. So `sync` may end anywhere, with an error or with the program, and the next one goes on.
 
+pub mod history;
 mod pull;
 mod push;
 
