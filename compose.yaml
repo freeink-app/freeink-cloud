@@ -2,8 +2,9 @@
 # docker compose --profile tls up -d    with a certificate for DOMAIN, open to the internet
 services:
   server:
+    # Downloaded, or built from this folder with `--build`.
+    image: ghcr.io/freeink-app/freeink-cloud:0.1.0
     build: .
-    image: freeink-cloud
     restart: unless-stopped
     env_file:
       - path: .env

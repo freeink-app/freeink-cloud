@@ -15,6 +15,8 @@ docker compose --profile tls up -d        # Caddy gets the certificate by itself
 docker compose exec server freeink-cloud invite
 ```
 
+This downloads the image of the version that `compose.yaml` names, for Intel, AMD and ARM processors. Add `--build` to build it from the folder instead, which takes more than 512 MB of memory.
+
 Without `--profile tls` the server is only at `http://127.0.0.1:8080`, for a try or behind your own proxy.
 
 Without Docker, with a current Rust (tested with 1.100):
@@ -107,12 +109,12 @@ Then all devices have to sign in again. They notice that the server came back fr
 ## Upgrade
 
 ```sh
-git pull && docker compose --profile tls up -d --build
+git pull && docker compose --profile tls up -d
 ```
 
 Make a backup before. If the database needs a change, the server also writes `before-migration-<number>.db` into the data folder first. Older FreeInk versions keep working with a newer server for at least 12 months.
 
-To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and `freeink-cloud.db-shm` away, rename the copy to `freeink-cloud.db`, and start the old version. The devices send again what came after the copy.
+To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and `freeink-cloud.db-shm` away, rename the copy to `freeink-cloud.db`, and start the old version: `git checkout v<number>`, then the same `docker compose` command. The devices send again what came after the copy.
 
 ## Watch it
 

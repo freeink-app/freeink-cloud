@@ -6,6 +6,8 @@ RUN cargo build --release --locked --package freeink-cloud \
     && cp target/release/freeink-cloud /out/
 
 FROM gcr.io/distroless/cc-debian13:nonroot
+LABEL org.opencontainers.image.source=https://github.com/freeink-app/freeink-cloud \
+      org.opencontainers.image.licenses=AGPL-3.0-only
 COPY --from=build /out/freeink-cloud /usr/local/bin/freeink-cloud
 # New volumes take over the owner of these folders.
 COPY --from=build --chown=nonroot:nonroot /out/data /data

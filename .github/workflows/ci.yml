@@ -2,6 +2,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -47,15 +48,22 @@ jobs:
       - run: cargo test --locked
 
   compose:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, system: ubuntu-latest }
+          - { arch: arm64, system: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - run: cp .env.example .env && docker compose build
       - name: Start it, back it up, restore it
         run: |
+          image=$(docker compose config --images server)
           docker compose up -d --wait
-          curl --fail http://127.0.0.1:8080/v1/server
+          # compose.yaml must name the version of Cargo.toml.
+          curl --fail http://127.0.0.1:8080/v1/server | tee /dev/stderr | grep -qF "\"version\":\"${image##*:}\""
           docker compose exec -T server freeink-cloud invite
           docker compose exec -T server freeink-cloud backup /backup
           docker compose stop server
@@ -65,3 +73,34 @@ jobs:
           docker compose exec -T server freeink-cloud check
       - if: failure()
         run: docker compose logs
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save --output image.tar "$(docker compose config --images server)"
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.arch }}
+          path: image.tar
+          retention-days: 1
+
+  # The very images that were tested, and only for a version.
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+      - name: Publish them under one name
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/freeink-app/freeink-cloud:${GITHUB_REF_NAME#v}
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for arch in amd64 arm64; do
+            docker load --input $arch/image.tar
+            docker tag "$image" "$image-$arch"
+            docker push "$image-$arch"
+          done
+          docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
