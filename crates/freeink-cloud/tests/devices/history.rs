@@ -1,0 +1,234 @@
+//! Old versions of notes, and bringing them back.
+
+use crate::Device;
+use crate::common::library::{Note, Program, Shared, page_ids};
+use crate::common::{Folder, Server};
+use freeink_sync::Error;
+use freeink_sync::api::Api;
+use freeink_sync::client::{Client, Library};
+use freeink_sync::crypto::Key;
+use freeink_sync::wire::MANIFEST;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+impl Device {
+    /// The user brings some version of some note back. A bad network or a crash may end that.
+    pub fn bring_something_back(&mut self) -> Result<(), Error> {
+        let notes = self.library.recorded()?;
+        let random = &mut self.api.http.random;
+        let Some(note) = random.pick(&notes).copied() else {
+            return Ok(());
+        };
+        let (n, looks) = (random.below(100), random.below(3));
+        let nobody_writes = self.api.http.faults == 0;
+        let is_old = self.program.old.get();
+        let shared = self.library.clone();
+        let present = || shared.0.borrow().notes.get(&note).cloned();
+        let before = present();
+
+        let mut client = self.client();
+        let history = client.history(note, |_, _| ())?;
+        let versions = history.versions();
+        if versions.is_empty() {
+            return Ok(());
+        }
+        let version = &versions[n % versions.len()];
+        let old = client.look(&history, version)?;
+        let shown = old.pages.iter().take(looks).map(|page| client.page(page));
+        let back = shown.collect::<Result<Vec<_>, _>>();
+        let back = back.and_then(|pages| Ok((pages, client.bring_back(&old, "back", 9)?)));
+        let (pages, new) = match back {
+            Err(Error::TooNew) if is_old => return Ok(()),
+            Err(Error::Damaged("no page of this version is left")) => return Ok(()),
+            back => back?,
+        };
+        let new = shared.0.borrow().notes[&new].clone();
+        assert_eq!(new.pages.len(), old.pages.len());
+        // One that lost a conflict may name a page that was deleted before it was sent.
+        assert!(old.missing == 0 || version.copy);
+        for (page, revision) in pages.iter().zip(&old.pages) {
+            assert_eq!(new.pages[&revision.part], *page);
+        }
+        assert!(!nobody_writes || present() == before, "the note changed");
+        Ok(())
+    }
+}
+
+/// What the pages of a note say.
+fn texts(note: &Note) -> Vec<String> {
+    let ids = page_ids(&note.manifest);
+    ids.iter().map(|page| text(&note.pages[page])).collect()
+}
+
+fn text(page: &Value) -> String {
+    page["text"].as_str().unwrap().into()
+}
+
+struct Computer<'a> {
+    library: Shared,
+    api: Api<&'a Server>,
+    key: Key,
+}
+
+const NOTE: Uuid = Uuid::from_u128(1);
+
+impl<'a> Computer<'a> {
+    fn new(server: &'a Server, is_first: bool) -> Self {
+        let mut api = server.api();
+        let access = match is_first {
+            true => api.register("ann", "horse", None, "one").unwrap().0,
+            false => api.sign_in("ann", "horse", "two").unwrap(),
+        };
+        let (library, key) = (Shared::default(), access.key);
+        Self { library, api, key }
+    }
+
+    fn client<T>(&mut self, work: impl FnOnce(&mut Client<Shared, &Server>) -> T) -> T {
+        let mut client = Client {
+            library: &mut self.library,
+            api: &mut self.api,
+            reader: &Program::default(),
+            key: &self.key,
+            program: "2",
+        };
+        work(&mut client)
+    }
+
+    fn sync(&mut self) {
+        let report = self.client(|client| client.sync()).unwrap();
+        assert_eq!(report.problem, None);
+    }
+
+    /// The first page shows a PDF, which goes when the page goes.
+    fn write(&mut self, pages: &[(u128, &str)]) {
+        let mut state = self.library.0.borrow_mut();
+        let ids: Vec<Uuid> = pages.iter().map(|(id, _)| Uuid::from_u128(*id)).collect();
+        let page = |(id, text): &(u128, &str)| {
+            let mut page = json!({"text": text, "items": []});
+            if *id == 10 {
+                page["pdf"] = json!({"file": "pdf", "page": 0});
+            }
+            (Uuid::from_u128(*id), page)
+        };
+        let note = Note {
+            manifest: json!({"title": "T", "created": 1, "word": null, "pages": ids}),
+            pages: pages.iter().map(page).collect(),
+            ..Note::default()
+        };
+        let old = state.notes.insert(NOTE, note.clone()).unwrap_or_default();
+        let is_new = |id: &Uuid| old.pages.get(id) != note.pages.get(id);
+        let changed: Vec<Uuid> = ids.iter().copied().filter(is_new).collect();
+        state.files.remove(&(NOTE, "pdf".into()));
+        if ids.contains(&Uuid::from_u128(10)) {
+            let file = (NOTE, "pdf".into());
+            state.files.insert(file, b"a file".to_vec());
+        }
+        state.save(NOTE, changed.into_iter().chain([MANIFEST]));
+    }
+
+    /// Of every version, and whether it lost a conflict.
+    fn versions(&mut self) -> Vec<(Vec<String>, bool)> {
+        self.client(|client| {
+            let history = client.history(NOTE, |_, _| ()).unwrap();
+            let versions = history.versions();
+            let mut texts = |version| {
+                let old = client.look(&history, version).unwrap();
+                assert_eq!((old.title(), old.missing), ("T", 0));
+                let pages = old.pages.iter().map(|page| client.page(page).unwrap());
+                pages.map(|page| text(&page)).collect()
+            };
+            versions.iter().map(|v| (texts(v), v.copy)).collect()
+        })
+    }
+
+    fn bring_back(&mut self, n: usize) -> Uuid {
+        self.client(|client| {
+            let history = client.history(NOTE, |_, _| ()).unwrap();
+            let old = client.look(&history, &history.versions()[n]).unwrap();
+            client.bring_back(&old, "T (old)", 9).unwrap()
+        })
+    }
+
+    fn texts(&self, note: Uuid) -> Vec<String> {
+        texts(&self.library.0.borrow().notes[&note])
+    }
+}
+
+#[test]
+fn an_old_version_becomes_a_note_of_its_own() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let [mut first, mut second] = [true, false].map(|n| Computer::new(&server, n));
+    first.write(&[(10, "one")]);
+    assert_eq!(first.versions(), [], "nothing was sent yet");
+    first.sync();
+    assert_eq!(first.versions(), [], "there is only the present");
+    first.write(&[(10, "two"), (11, "new")]);
+    first.sync();
+    first.write(&[(11, "new")]);
+    first.sync();
+    second.sync();
+    let of = |texts: &[&str]| -> Vec<String> { texts.iter().map(|t| t.to_string()).collect() };
+    let old = [(of(&["two", "new"]), false), (of(&["one"]), false)];
+    assert_eq!(second.versions(), old);
+
+    // The other computer never had this page, and its PDF is only in the history.
+    let new = second.bring_back(1);
+    assert_eq!(second.texts(new), ["one"]);
+    assert_eq!(second.texts(NOTE), ["new"]);
+    let file = (new, "pdf".to_string());
+    assert_eq!(second.library.0.borrow().files[&file], b"a file");
+    second.sync();
+    first.sync();
+    let note = first.library.0.borrow().notes[&new].clone();
+    assert_eq!(
+        (note.manifest["title"].as_str(), note.modified),
+        (Some("T (old)"), 9)
+    );
+    assert_eq!(
+        (texts(&note), first.texts(NOTE)),
+        (of(&["one"]), of(&["new"]))
+    );
+    assert_eq!(first.library.0.borrow().files[&file], b"a file");
+
+    // Both change the same thing: one of them is only in the history.
+    first.write(&[(11, "ours")]);
+    second.write(&[(11, "theirs")]);
+    first.sync();
+    second.sync();
+    let present = second.texts(NOTE);
+    let versions = second.versions();
+    let copy = versions.iter().position(|v| v.1).unwrap();
+    assert_ne!(versions[copy].0, present);
+    let new = second.bring_back(copy);
+    let both = [second.texts(new), present].concat().join(" ");
+    assert!(both.contains("ours") && both.contains("theirs"), "{both}");
+
+    // A deleted note has its last version there, too.
+    let last = second.texts(NOTE);
+    second.library.0.borrow_mut().delete(NOTE);
+    second.sync();
+    let versions = second.versions();
+    let n = versions.iter().position(|v| !v.1).unwrap();
+    assert_eq!(versions[n].0, last);
+    let new = second.bring_back(n);
+    second.sync();
+    assert_eq!(second.texts(new), last);
+    assert!(!second.library.0.borrow().notes.contains_key(&NOTE));
+}
+
+#[test]
+fn a_note_has_a_page_after_both_sides_deleted_some() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let mut both = [true, false].map(|n| Computer::new(&server, n));
+    both[0].write(&[(11, "a"), (12, "b")]);
+    both.iter_mut().for_each(Computer::sync);
+    both[0].write(&[(11, "a")]);
+    both[1].write(&[(12, "b")]);
+    [0, 1, 0].into_iter().for_each(|n| both[n].sync());
+    for computer in &both {
+        assert_eq!(computer.texts(NOTE), ["a", "b"]);
+        assert!(!computer.library.0.borrow().has_work());
+    }
+}
