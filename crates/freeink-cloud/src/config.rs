@@ -30,6 +30,8 @@ pub struct Retention {
     pub every: i64,
     pub hourly: i64,
     pub daily: i64,
+    /// Instead of the two before, for a Word file of more than 1 MB: every version is a whole file.
+    pub large: i64,
     /// Of a deleted note.
     pub deleted: i64,
 }
@@ -40,6 +42,7 @@ impl Default for Retention {
             every: DAY,
             hourly: 7 * DAY,
             daily: 90 * DAY,
+            large: 14 * DAY,
             deleted: 30 * DAY,
         }
     }
@@ -67,6 +70,7 @@ impl Config {
             every: number("FREEINK_KEEP_ALL_HOURS", 24)? * 60 * 60,
             hourly: number("FREEINK_KEEP_HOURLY_DAYS", 7)? * DAY,
             daily: number("FREEINK_KEEP_DAILY_DAYS", 90)? * DAY,
+            large: number("FREEINK_KEEP_LARGE_DAYS", 14)? * DAY,
             deleted: number("FREEINK_KEEP_DELETED_DAYS", 30)? * DAY,
         };
         if retention.daily < retention.deleted || retention.daily < retention.hourly {
