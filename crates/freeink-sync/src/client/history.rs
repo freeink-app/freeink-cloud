@@ -41,6 +41,15 @@ pub struct Old {
     pub missing: usize,
 }
 
+/// A deleted note that can be brought back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deleted {
+    pub note: Uuid,
+    pub title: String,
+    /// When the server learned of it.
+    pub at: i64,
+}
+
 impl History {
     fn new(mut revisions: Vec<Revision>) -> Self {
         revisions.sort_by_key(|r| (Reverse(r.seq), r.copy));
@@ -100,9 +109,13 @@ impl Version {
     }
 }
 
+fn title(manifest: &Part) -> &str {
+    manifest.doc["title"].as_str().unwrap_or_default()
+}
+
 impl Old {
     pub fn title(&self) -> &str {
-        self.manifest.doc["title"].as_str().unwrap_or_default()
+        title(&self.manifest)
     }
 
     /// A Word file instead of pages.
@@ -130,6 +143,33 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             revisions.extend(self.api.history(note, part.part)?);
         }
         Ok(History::new(revisions))
+    }
+
+    /// The deleted notes that the server still has the content of, the last one first.
+    // shortcut: a request for every note that was ever deleted. Let the server leave out those
+    // without content when somebody has to wait for it.
+    pub fn deleted(&mut self) -> Result<Vec<Deleted>, Error> {
+        let (mut marks, _) = self.all_changes(0)?;
+        marks.retain(|r| r.part == MANIFEST && r.body.is_empty());
+        marks.sort_by_key(|r| Reverse(r.seq));
+        let mut deleted = Vec::new();
+        for mark in marks {
+            let history = History::new(self.api.history(mark.note, MANIFEST)?);
+            let versions = history.versions();
+            let last = versions.iter().find(|v| !v.copy);
+            let Some(last) = last.and_then(|last| history.manifest(last)) else {
+                continue;
+            };
+            let title = match self.open(last) {
+                Ok(part) => part.map(|p| title(&p).to_string()).unwrap_or_default(),
+                // It is in the list anyway: bringing it back tells what is wrong.
+                Err(Error::Damaged(_) | Error::TooNew) => String::new(),
+                Err(e) => return Err(e),
+            };
+            let (note, at) = (mark.note, mark.at);
+            deleted.push(Deleted { note, title, at });
+        }
+        Ok(deleted)
     }
 
     pub fn look(&mut self, history: &History, version: &Version) -> Result<Old, Error> {

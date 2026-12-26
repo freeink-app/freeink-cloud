@@ -4,7 +4,7 @@ use crate::Device;
 use crate::common::library::{Note, Program, Shared, page_ids};
 use crate::common::{Folder, Server};
 use freeink_sync::Error;
-use freeink_sync::api::Api;
+use freeink_sync::api::{Api, Secret};
 use freeink_sync::client::{Client, Library};
 use freeink_sync::crypto::Key;
 use freeink_sync::wire::MANIFEST;
@@ -206,8 +206,11 @@ fn an_old_version_becomes_a_note_of_its_own() {
 
     // A deleted note has its last version there, too.
     let last = second.texts(NOTE);
+    assert_eq!(second.client(|client| client.deleted()).unwrap(), []);
     second.library.0.borrow_mut().delete(NOTE);
     second.sync();
+    let deleted = second.client(|client| client.deleted()).unwrap();
+    assert_eq!((deleted[0].note, &*deleted[0].title), (NOTE, "T"));
     let versions = second.versions();
     let n = versions.iter().position(|v| !v.1).unwrap();
     assert_eq!(versions[n].0, last);
@@ -215,6 +218,10 @@ fn an_old_version_becomes_a_note_of_its_own() {
     second.sync();
     assert_eq!(second.texts(new), last);
     assert!(!second.library.0.borrow().notes.contains_key(&NOTE));
+    // Until it is deleted for good.
+    let secret = Secret::Password("horse");
+    second.api.forget("ann", secret, &[NOTE]).unwrap();
+    assert_eq!(second.client(|client| client.deleted()).unwrap(), []);
 }
 
 #[test]

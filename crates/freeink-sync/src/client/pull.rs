@@ -16,7 +16,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
 impl<L: Library, H: Http> Client<'_, L, H> {
-    fn all_changes(&mut self, mut after: u64) -> Result<(Vec<Revision>, Changes), Error> {
+    pub(super) fn all_changes(
+        &mut self,
+        mut after: u64,
+    ) -> Result<(Vec<Revision>, Changes), Error> {
         let mut newest = HashMap::new();
         loop {
             let changes = self.api.changes(after)?;
