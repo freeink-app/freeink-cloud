@@ -430,6 +430,21 @@ mod tests {
     }
 
     #[test]
+    fn numbers_stay_exactly_the_same() {
+        // Without `float_roundtrip` every tenth one changes in its last digit, and two devices
+        // would never agree on a page.
+        let mut state = 1u64;
+        for _ in 0..10_000 {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let number = (state >> 11) as f64 / 1e13;
+            let read: Value = serde_json::from_str(&json!(number).to_string()).unwrap();
+            assert_eq!(read, json!(number));
+        }
+    }
+
+    #[test]
     fn what_an_old_program_does_not_know_survives_its_changes() {
         let page = json!({"new": 1, "template": "ruled", "items": [
             {"id": "a", "kind": "stroke", "color": "red", "new": {"x": 1}},

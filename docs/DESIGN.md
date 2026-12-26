@@ -2,8 +2,8 @@
 
 Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeInk 1.16.1 (`9470df7`, the commit of the tag).
 
-- Stage 1, the server and `freeink-sync`: in progress.
-- Stage 2, the desktop app (section 10): not started, needs a go-ahead.
+- Stage 1, the server and `freeink-sync`: done.
+- Stage 2, the desktop app (section 10): in progress.
 - Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started.
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
