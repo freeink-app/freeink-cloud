@@ -356,6 +356,43 @@ fn history_gets_thinner_and_keeps_what_was_good() {
 }
 
 #[test]
+fn a_large_word_file_has_a_shorter_history() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let mut ann = User::new(&server, "ann");
+    let [large, small, gone] = [1, 2, 3].map(Uuid::from_u128);
+    let begin = (now() / DAY - 100) * DAY;
+    // Every 12 hours for 30 days, always another file.
+    for n in 0..60 {
+        for (note, size) in [(large, 1_100_000), (small, 1000), (gone, 1_100_000)] {
+            let file = ann.part(MANIFEST, &format!("{note} {n} {}", "x".repeat(size)));
+            let mut part = ann.part(MANIFEST, &format!("{note} {n}"));
+            part.files = file.body;
+            ann.push(note, vec![part]).unwrap();
+        }
+    }
+    ann.push(gone, vec![deleted(MANIFEST)]).unwrap();
+    let set = |sql: &str| {
+        let sql = |tx: &rusqlite::Transaction| Ok(tx.execute(sql, [begin])?);
+        server.cloud.db.write(sql).unwrap();
+    };
+    // Three pushes for each version, and the first was replaced after 12 hours.
+    set("UPDATE revisions SET until = ?1 + (seq + 2) / 3 * 43200 WHERE until IS NOT NULL");
+    set("UPDATE notes SET deleted = ?1 + 30 * 86400 WHERE deleted IS NOT NULL");
+    set("UPDATE sessions SET used = ?1 + 500 * 86400");
+    let mut kept = |days: i64| {
+        server.cloud.upkeep(begin + days * DAY + 1).unwrap();
+        [large, small, gone].map(|note| ann.api.history(note, MANIFEST).unwrap().len())
+    };
+    // Of the large one: what is there, what was until today, and one of each of 14 days.
+    assert_eq!(kept(30), [16, 38, 33]);
+    assert_eq!(kept(43), [2, 31, 32]);
+    // The last one before it was deleted is there as long as the note can come back.
+    assert_eq!(kept(59), [1, 31, 32]);
+    assert_eq!(kept(61), [1, 31, 1]);
+}
+
+#[test]
 fn deleted_notes_can_come_back_for_a_month() {
     let folder = Folder::new();
     let server = Server::new(&folder);

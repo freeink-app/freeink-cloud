@@ -41,7 +41,7 @@ freeink-cloud delete <user>          # delete an account and its notes
 
 With Docker, put `docker compose exec server` in front of each. The server may be running.
 
-An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most: each version is a whole file.
+An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most, because each version is a whole file. So large ones have a shorter history.
 
 ## Settings
 
@@ -57,6 +57,7 @@ All settings are environment variables. [.env.example](../.env.example) lists th
 | `FREEINK_KEEP_ALL_HOURS` | 24 | How long every replaced version stays |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | How long one of each hour stays |
 | `FREEINK_KEEP_DAILY_DAYS` | 90 | How long one of each day stays |
+| `FREEINK_KEEP_LARGE_DAYS` | 14 | How long one of each day stays of a Word file of more than 1 MB. It has no hourly ones |
 | `FREEINK_KEEP_DELETED_DAYS` | 30 | How long a deleted note can come back |
 | `FREEINK_BACKUP_TO` | none | A folder or `s3://bucket/folder` |
 | `FREEINK_BACKUP_HOURS` | 24 | How often |

@@ -152,6 +152,7 @@ The server still sees: user name, IP address, device names, number and size of n
 ## 8. History, recovery and backup
 
 - Default retention: every revision for 24 h, the last of each hour for 7 days, the last of each day for 90 days, and always the newest.
+- **Word files of more than 1 MB have less:** every revision for 24 h, then the last of each day for 14 days. Section 12 says why. When such a note is deleted, its last version stays for 30 days like all others.
 - They count from when a revision was **replaced**, not from when it was made. Otherwise a page that was fine for a year and is damaged today would lose its good version tomorrow.
 - Deleted notes can be restored for 30 days. All periods are configurable.
 - **Deleting for good** (`POST /v1/notes/forget`) does at once what would happen later: a deleted note loses all content, and any other note its old versions. The space is free with the answer. Backups still have the content until they expire.
@@ -291,7 +292,7 @@ Assumptions: 200 MB per user with history, 30 page versions a day, two devices. 
 - 1,000 users: 200 GB, about €15–25.
 - 10,000 users: 2 TB and 9 million uploads a month, about €100–130.
 - **Word notes are the exception.** A `.docx` is sent as a whole after every change, and nothing of it can be shared with the last version. A file of 10 MB that is saved every 10 minutes fills 2 GB in about 200 saves, or four working days. The usual retention does not help enough: 48 versions of the last day, 40 hourly and 60 daily ones are 1.5 GB for this one file.
-- So stage 2 should send a Word file when it is closed, and at most once an hour while it is open. That still gives about 1.1 GB. A shorter history for large files would help more (14 daily versions: 0.6 GB), but it changes decision 7, so it is open.
+- So the app sends a Word file when it is closed, and at most once an hour while it is open. And of files above 1 MB, only 14 daily versions stay after the first day. With 10 versions a day, this file then needs about 0.25 GB. Smaller files are no problem: 200 versions of 1 MB are 0.2 GB.
 - If all 10,000 filled a 2 GB quota, it would be about €450. The quota decides the cost.
 - Prices: [R2](https://developers.cloudflare.com/r2/pricing/index.md) and [B2](https://www.backblaze.com/cloud-storage/pricing) from their own pages. For [Hetzner](https://costgoat.com/pricing/hetzner), sources disagree after two increases in 2026, so check before ordering.
 
@@ -315,7 +316,7 @@ License (FreeInk is MIT, and you are its only human committer):
 4. **AGPL-3.0 for the server, MIT for `freeink-sync`.** Recommended. Cost: server code cannot move into the app. All MIT is the easy alternative.
 5. **User name and recovery code, no email, registration by invitation.** Recommended. Cost: no way to contact users about incidents, so a public launch probably adds an optional email.
 6. **Permanent page ids and content-based item ids in FreeInk (Stage 2).** Needed for safe sync. It writes an existing optional field. Older versions still open these notes.
-7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable.
+7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable. Changed on 2026-12-27: 24 h and 14 days for large Word files.
 
 ## 14. After approval
 
@@ -343,4 +344,5 @@ The sections above are up to date. These are the places where they differ from w
 - Section 4: without a common version, a Word file counts more than none. And when a restored server lacks a file that is gone here, too, the old version goes to the history without it. Before, that note was never sent again.
 - Section 8: an old version comes back as a new note, not as a new revision of the same note. Nobody has to know which of two changes counts, and the present version cannot get lost.
 - Section 4: a note keeps its pages when two devices together deleted all of them. Before, such a note had none, and FreeInk 1.17.0 ends when it is open.
+- Section 8: large Word files have a shorter history (decision 7).
 - Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.
