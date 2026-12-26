@@ -1,13 +1,13 @@
 # FreeInk Cloud
 
-The optional cloud for [FreeInk](https://github.com/huythedev/freeink), the free app for handwriting and notes. It keeps your notebooks on all your devices and remembers older versions.
+The optional cloud for [FreeInk](https://github.com/freeink-app/freeink), the free app for handwriting and notes. It keeps your notebooks on all your devices and remembers older versions.
 
 - **Optional.** FreeInk works completely without it, and without a connection.
 - **Private.** Notes are encrypted on your device. The server cannot read them, and neither can the people who run it.
 - **Nothing gets lost.** Two devices may write on the same page, also offline. Both changes stay. What cannot be merged goes to the history, and you are told.
 - **Yours.** Host it yourself with one command and the same code. No other company is needed.
 
-**Status: the server works and is tested, but FreeInk cannot use it yet.** That comes with the next stage. Do not trust it with your only copy of anything.
+**Status: no released FreeInk can use it yet.** The server works and is tested. The part in the app is written and waits for its review. Do not trust it with your only copy of anything.
 
 ## Try it
 
