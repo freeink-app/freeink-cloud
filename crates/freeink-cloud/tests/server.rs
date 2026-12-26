@@ -261,6 +261,17 @@ fn a_push_is_done_once_or_not_at_all() {
         ["2", "1"],
         "nothing of all this was done"
     );
+
+    // The same, after one of the revisions has left the history.
+    let both = vec![ann.part(one, "4"), ann.part(two, "4")];
+    let both = ann.push(note, both).unwrap();
+    ann.write(note, one, "5");
+    ann.write(note, one, "6");
+    server.cloud.upkeep(now() + 2 * DAY).unwrap();
+    assert_eq!(ann.history(note, one), ["6", "5"]);
+    assert_eq!(ann.api.push(&both).unwrap().seq, both.seen + 1);
+    assert_eq!(ann.history(note, one), ["6", "5"]);
+
     refused(ann.api.changes(99), Problem::Ahead);
     let (status, _) = server.send("POST", "/v1/push", ann.api.token.as_deref(), "{\"note\":");
     assert_eq!(status, 400);

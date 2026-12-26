@@ -147,18 +147,20 @@ impl Cloud {
         check(push)?;
         let account = caller.account;
         self.db.write(|tx| {
-            // The client did not hear the answer and asks again.
-            let sql = "SELECT seq FROM revisions WHERE account = ?1 AND rev = ?2 AND note = ?3";
+            // The client did not hear the answer and asks again. Some of the revisions may have
+            // left the history since, but all of them were here.
+            let sql =
+                "SELECT seq, part FROM revisions WHERE account = ?1 AND rev = ?2 AND note = ?3";
             let mut stmt = tx.prepare_cached(sql)?;
             let mut before = Vec::new();
             for part in &push.parts {
-                let seq = stmt.query_row(params![account, part.rev, push.note], |r| {
-                    r.get::<_, u64>(0)
+                let row = stmt.query_row(params![account, part.rev, push.note], |r| {
+                    Ok((r.get::<_, u64>(0)?, r.get::<_, Uuid>(1)? == part.part))
                 });
-                before.extend(seq.optional()?);
+                before.extend(row.optional()?);
             }
-            if let Some(&seq) = before.first() {
-                if before.len() == push.parts.len() && before.iter().all(|s| *s == seq) {
+            if let Some(&(seq, _)) = before.first() {
+                if before.iter().all(|b| *b == (seq, true)) {
                     return Ok(Pushed { seq });
                 }
                 let message = "A revision was used for something else";
