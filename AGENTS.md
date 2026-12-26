@@ -1,0 +1,43 @@
+# Rules for AI agents and contributors
+
+Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is built and why. [docs/PROTOCOL.md](docs/PROTOCOL.md) is the contract with every client, [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) the one with every administrator. Update these documents with the code, instead of adding new ones.
+
+## What must stay true
+
+- FreeInk works completely without this server. A failure here never blocks writing and never loses a note.
+- Nothing that a user wrote goes away silently. What cannot be merged goes to the history, and the user is told.
+- The server cannot read notes. Keys, titles, content, tokens, user names and addresses never get into a log.
+- The server decides who may do what, by the session alone. Never trust an id, owner or time from a client.
+- Old clients keep working with a newer server. Clients keep the fields and items that they do not know.
+- Everybody can host it with the same code and without a service that costs money.
+
+## Codebase maintainability
+
+- Prefer simplicity over cleverness. Reuse what is there before adding something new.
+- Remove obsolete code when replacing it.
+- No unnecessary abstractions, wrappers, dependencies or speculative features.
+- Keep modules focused, with clear boundaries between protocol (`wire`), storage (`db`, `objects`), authentication (`accounts`), business logic (`sync`, `upkeep`, `backup`) and HTTP (`http`).
+- Keep files under about 600 lines, but do not make many tiny ones.
+- Fix root causes, not symptoms.
+- Every change of behavior needs a regression test. Prefer extending one that is there.
+- Explain a significant increase in code, dependencies or complexity.
+- Optimize only after measuring, and report the numbers before and after.
+- Maintainability is a core requirement. **The goal is less unnecessary complexity, not fewer lines of code.**
+
+## Where things are
+
+- `crates/freeink-sync` (MIT): messages, encryption, merging and the client's side. No network, database or threads.
+- `crates/freeink-cloud` (AGPL-3.0): the server and its commands.
+- `crates/freeink-cloud/tests/devices`: several devices with random edits, a bad network and crashes. Run it with other seeds after every change to merging or syncing: `SEEDS=100..200 cargo test --test devices`.
+- A shortcut with a known limit has a comment `shortcut: <the limit>, <when to change it>`.
+
+## Before a commit
+
+```sh
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+- Work on a branch. Merge only when CI is green. Versions follow SemVer.
+- Never change a database migration, a test vector or a place in an encryption that was released. Add a new one.
+- No secrets in the repository. `.env.example` has placeholders only.
+- Ask the owner before anything that costs money or is public: deploying, DNS, email, publishing images, changing the license, the note format or the FreeInk repository.

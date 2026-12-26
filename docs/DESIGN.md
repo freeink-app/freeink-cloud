@@ -1,0 +1,286 @@
+# FreeInk Cloud: design
+
+Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeInk 1.16.1 (`9470df7`, the commit of the tag).
+
+- Stage 1, the server and `freeink-sync`: in progress.
+- Stage 2, the desktop app (section 10): not started, needs a go-ahead.
+- Stage 3, recovery and ownership of data, and stage 4, hardening for production: not started.
+
+This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
+
+## 1. Summary
+
+- The server is an ordered, versioned store of **encrypted** pages and files. It cannot read notes.
+- Clients merge. The server accepts a change only if it builds on the newest version (optimistic concurrency).
+- A page is the unit of transfer and history. An item (stroke, text, picture) is the unit of merging.
+- One Rust binary, one SQLite file for metadata, one folder or S3 bucket for encrypted objects.
+- Cloud is off by default. When it is off, the app and its library stay exactly as they are today.
+
+## 2. What the code really does
+
+Confirmed:
+- Notes are in SQLite (`freeink.db`), one row per page, as page JSON. PDFs and Word files are in the table `pdfs`.
+- Edits replace items and share the unchanged ones with undo (`Arc::make_mut`).
+
+Corrections that shape the design:
+- **Pages almost never have an id, even new ones.** Only "duplicate page" sets one, and undo removes it (`state/notes.rs:76`). Rows are keyed by position, so inserting a page in front rewrites every row after it (tested).
+- **Item ids of old notes are not stable.** They are random at each opening and saved only when that page is edited (tested).
+- `.freeink` files are written with ids, but opening one discards them and creates a new note id. Restoring a backup therefore makes second copies.
+- Item ids are unique only within a note: every welcome note has the same ones.
+- **Unknown fields are lost** when their page is edited. **An unknown item kind keeps the whole note from opening**, though its row stays untouched (both tested).
+- Pictures are base64 inside the page JSON, so one new stroke rewrites the photo beside it.
+- A Word note is one whole `.docx`, stored again under a new id after every save.
+- A password-protected PDF is stored unlocked and re-saved. "Byte for byte" can only mean the file FreeInk stored.
+- Deleting a note is immediate and permanent. Only the daily copies still have it.
+- **The pixel eraser cuts a line in pieces** (`split_ink`). The first piece keeps the id, the others get random ones, so nothing tells that they were one line.
+- Undo restores all pages of a note, so it would silently remove changes that arrived from another device.
+- Saving runs on the UI thread. The open note lives in memory and would overwrite rows changed behind its back.
+- Daily copies of `freeink.db` may go to a USB drive or cloud folder, so **keys and tokens must never be in that file**.
+
+## 3. Data model
+
+- **Note**: the existing UUID. **Page**: a permanent UUID, new for the app. **Item**: the existing id, unique within its note.
+- **Part**: what gets a version. A note has one manifest part (title, created, page order, list of files) and one part per page.
+- **Revision**: a random id made by the client, the server's sequence number and time, the device, and the objects that it needs. Every revision names its files itself, so any one can be restored alone.
+- **Object**: at most 8 MiB of ciphertext, immutable, named by its SHA-256, private to one account.
+- Large files are lists of objects. The list and the file's key are inside the encrypted parts that show the file.
+- Pictures leave the page JSON on the wire and become files. Clients put them back, so the local format does not change.
+- The modified time travels in each part, so edits on different pages never collide in the manifest.
+
+Ids for old data:
+- Items without an id get one derived from their content and their count on the page. Two copies of a library then agree.
+- Pages without an id get one derived from **their content** and the count of equal pages before them, once, when cloud is turned on. Two copies of a library are normal: the Store app begins with a copy of `freeink.db`. An id made of the position would mix the ink of different pages as soon as one copy has a page more. Now the worst case is a page that is there twice, because one copy had changed it.
+- The id of a page also depends on the account key. The server sees it, and must not learn from it which pages are blank or show a known PDF.
+- The first merge has no common version, so it compares content and ignores ids that differ. `same_content` in `state/files.rs` already works this way.
+
+Pieces of a line:
+- A piece gets the id of its line and a number: `s` stays `s`, and the others are `s/1`, `s/2`. Stage 2 changes that in the app.
+- The merge treats all pieces of a line as one item. If both sides changed it, one side stays as a whole, and the other goes to the history. Pieces of both sides together would fill what each had erased.
+
+- An untouched welcome note is not uploaded.
+
+## 4. Synchronization
+
+Three approaches:
+- **Revision log only**: simple, but the last writer wins and ink is lost. Rejected.
+- **Revision log with optimistic concurrency**: every device ends at the server's newest version, so convergence does not depend on clever merging. **Recommended.**
+- **CRDT** (`yrs` is already used inside the Word engine): merges by itself and suits live editing. But it needs a second data format, grows with every deletion, must be compacted by clients under encryption, and duplicates notes imported twice. Not now.
+- Live collaboration stays feasible: items with ids that are replaced as a whole can be sent as small live messages between page revisions. It will need a protocol addition and perhaps a migration.
+
+Push:
+1. Upload missing objects: `PUT /v1/objects/{sha256}`. Repeating one is harmless, and resuming means asking which are missing.
+2. `POST /v1/push` with all changed parts of one note. It is one database transaction, all or nothing.
+3. The push says how far the client has seen this account (`seen`), and in which era of the server. The server refuses it if the note changed since, if the era is another one, or if an object is missing. Otherwise it assigns one sequence number.
+4. A retry with the same revision ids gets the same answer, so there is no separate table for idempotency.
+
+Pull:
+- `GET /v1/changes?after=N` lists the newest revision of each changed part. After a month offline, a page is downloaded once, not once per edit.
+- Sequence numbers are per account and assigned in the transaction. Client clocks are only displayed, never used for order.
+- The answer carries a **digest of all newest revisions**. If the client's differs, it compares everything. This detects missed changes and bugs.
+- It also carries the **era** of the server, a random number that is new after every restore from a backup. The client then compares everything, too. Sequence numbers jump ahead at the same time, so none is used twice.
+- When the server lost a revision that a client has, the client sends it again. If the server went back to an older revision of the same part, that is the common version, and the client's is newer. A digest alone could not tell which one is older.
+- Deleting leaves a **permanent mark**: a revision without content, for the note and for each page. It never expires, so a device that was away for years learns of it instead of bringing the note back.
+- Clients ask at start, on focus, after a push, every 60 s while in use and every 10 min when idle. No open connection is needed.
+
+Merge, on the client, from common version, local and remote:
+- Added on either side: keep both. Deleted on one side and untouched on the other: delete.
+- Deleted on one side, edited on the other: keep the edited one. The same rule brings back a deleted note.
+- Same item erased on both sides: keep all eraser marks. That holds as long as the line is in one piece. For a line that was cut, see section 3.
+- The order of items and pages is that of the server, and what is new here stays behind the thing that it followed. If only this side moved things, its order counts.
+- Same text edited on both sides: keep both texts.
+- Same item moved or recolored on both sides: the version already on the server stays. The other page version is uploaded to history as a conflict copy, and the user is told.
+- "Make room" on a PDF changed the layout while the other side drew: do not guess. Keep the second version as an extra page.
+- Word files cannot be merged: keep the second one as a note "(other version)", as FreeInk already does for linked files.
+
+Interruptions:
+- Changes are recorded by **SQLite triggers** in the same transaction as the save, with the page's last synced text. An older FreeInk still records its edits after a rollback. I tested this with today's `NotebookStore`. Section 10 says what the save code must do so that this stays cheap.
+- Triggers and sync tables live in `freeink.db`, so a restored daily copy brings back content and position together. They are created only when cloud is turned on.
+- Pages of a deleted note stay queued until the server has them.
+- A download is applied only when a note is complete, in one transaction.
+
+Unknown data:
+- Unknown fields are merged back from the last synced text before a push. The client also keeps what the program made of that text, so they survive an update of the program that knows more of them.
+- Unknown items are held back from the app, kept, and never treated as deleted. The user is asked to update.
+
+## 5. Encryption
+
+Conventional server-side encryption:
+- Easier: password reset by email, server search, thumbnails, web access.
+- But the operator, a stolen server or a leaked backup exposes every note.
+
+End-to-end encryption (**recommended**):
+- **Recovery**: a forgotten password needs the recovery code. Without it, the cloud copy is lost for good. Notes on any computer remain, because FreeInk is local first.
+- **Web**: possible, but whoever serves the page could serve code that steals keys. It is weaker than the desktop app, and we must say so.
+- **Search**: no loss today, the app only searches its own list. Server-side handwriting search is ruled out.
+- **Sharing**: a private note has a derived key that cannot be changed, so it is never given away. A note that gets shared gets a **random key** first, and its newest pages are sent again under it. The key goes to the other person's public key, or behind `#` in a link. To take access away, the note gets another random key, and its newest pages are sent once more. The person keeps what they could read before, old versions included, and cannot read later ones. The random keys of a note are kept in the owner's encrypted data with a number, and an object of such a note says which number it needs. That is a new algorithm byte, not a new format.
+- **Collaboration**: the server relays messages it cannot read, and clients do the compaction.
+- **Deduplication**: only within one account. The key of a file comes from its content **and the account key**, so nobody can tell whether two people have the same file. A key made of the content alone is rejected, because it reveals who has a known file.
+- **Resumable uploads** work: encrypting the same content for the same place gives the same bytes, also on another device and after a crash.
+
+Scheme:
+- One random account key. The key of each note is derived from it and the note id, and the key of each file from it and the hash of the content. No other key has to be stored or can get lost.
+- Password → Argon2id (64 MiB, 3 passes) → one half signs in, the other unlocks the account key. The server never sees the password.
+- The recovery code unlocks the same key. Changing the password re-encrypts one key, not the notes.
+- XChaCha20-Poly1305 from RustCrypto. The crate had an NCC audit in 2020; the X variant was not named in its scope.
+- Note, part and revision id are authenticated, so the server cannot swap pages. An algorithm byte allows later change.
+- Pages are compressed before encryption.
+
+The server still sees: user name, IP address, device names, number and size of notes and pages, which part changed and when.
+
+## 6. Threats and limits
+
+- Covered: stolen server or backup, curious operator, network attacker, another user, stolen device (section 7), damaged uploads.
+- Not covered: malware on the computer, the local library (unencrypted, as today), metadata.
+- Not covered: **a dishonest server**. It cannot read or invent anything, but it can hide changes, and it can show an older version of a page, which is encrypted correctly. A device cannot tell that from a user who restored it. The local daily copies are the protection. Clients could sign a chain of all revisions later.
+- Every query is keyed by the account of the session. Ids from a client never prove ownership. One test per endpoint tries another user's data and must get 404.
+- The server checks size and hash while streaming to disk. Pushes, pages and parts have hard limits.
+- Abuse: limits per IP and account in memory, quotas, and registration that is `invite` (default), `open` or `closed`. The server cannot scan content, so complaints are handled per account.
+
+## 7. Accounts
+
+- User name, password, recovery code. **No email anywhere in version 1**: with this encryption an email could not restore notes anyway. So self-hosting needs no mail server.
+- The administrator creates invitations with a command.
+- Each device has a random 256-bit token. The server stores only its hash. Users see and revoke devices. Unused tokens end after 180 days.
+- On the computer, token and account key are in a file for this user only, beside the library but outside `freeink.db` and its copies. The macOS keychain can follow when the app has a stable signature; with today's ad-hoc signature I expect it to ask again after updates (not tested).
+- **A stolen device cannot lock the owner out.** A new password, a new recovery code, deleting the account and deleting notes for good all need the password or the recovery code, not only a session. That must include the password: a thief who could set a new one would have what a new recovery code needs. The cost: whoever lost both, but still has a device, makes a new account and sends the notes there.
+- Setting a new password offers to end all other sessions.
+- Passkeys, two-factor and sign-in with other companies come later, if needed.
+- Deleting an account asks for the password, ends all sessions at once, and removes rows and objects within 24 h. Backups expire within 35 days. Local notes stay.
+
+## 8. History, recovery and backup
+
+- Default retention: every revision for 24 h, the last of each hour for 7 days, the last of each day for 90 days, and always the newest.
+- They count from when a revision was **replaced**, not from when it was made. Otherwise a page that was fine for a year and is damaged today would lose its good version tomorrow.
+- Deleted notes can be restored for 30 days. All periods are configurable.
+- **Deleting for good** (`POST /v1/notes/forget`) does at once what would happen later: a deleted note loses all content, and any other note its old versions. The space is free with the answer. Backups still have the content until they expire.
+- Restoring creates a new revision, so it can be undone as well.
+- An object is removed when no revision needs it and it is older than 7 days, so uploads in progress are safe.
+
+Backups do not depend on sync:
+- The daily local copies stay as they are.
+- `freeink-cloud backup` writes a consistent database copy, then copies new objects to a second place with other credentials. Deletions there wait 35 days.
+- Targets for the official service: lose at most 1 h of server data, be back within 2 h.
+- After a restore, the era differs, and clients send again what the server lacks. So a server must be set back with `restore`, not with a copy of its disk.
+
+## 9. Technology
+
+- **Rust, one binary, modular monolith, Docker Compose**: agreed. HTTP with axum. Caddy for TLS as an optional Compose profile.
+- **SQLite instead of PostgreSQL**: my one challenge.
+  - The database holds only metadata, about 200 bytes per revision.
+  - Measured on this Mac with 10,000 accounts and 3 million revisions: 256 pushes/s with full disk flush, changes query under 0.1 ms, a 532 MB backup copy in 1.2 s. 10,000 users at 30 pushes a day need about 4 per second.
+  - Self-hosting becomes one program and one folder, without database upgrades. Offline clients do not notice a restart of a few seconds.
+  - Limits: one server process, a local disk (no network share). Moving to PostgreSQL later means converting a small metadata database.
+- **Objects**: a folder or S3, in one small module. `object_store` does not flush local files to disk and brings many dependencies, so S3 uses `rusty-s3` to sign requests and `ureq` to send them, which FreeInk uses already.
+- No Redis, queue, Kubernetes or microservices.
+
+Two crates here:
+- `freeink-sync`: messages, encryption, merge and queue logic. No network, database or threads, so web and mobile can use it. It works on raw JSON, which is how unknown data survives.
+- `freeink-cloud`: the server and its commands. Separate modules for HTTP, accounts, sync rules, database and objects.
+
+Sharing with FreeInk:
+- The server needs nothing from `freeink-core`, because it cannot read notes. The test that merged pages open in the real app belongs into the FreeInk repository in stage 2: a dependency from here would download all of FreeInk for every build. Until then it was tried once by hand, with real lines cut by `split_ink`.
+- `freeink-core` itself is clean enough to reuse (no window or database code). `freeink-io` is not: it brings rendering, PDF and image libraries.
+- No crates are extracted or moved in the desktop repository.
+
+## 10. Changes in the desktop app (Stage 2)
+
+1. Give pages permanent ids and keep them through undo, "make room" and PDF import. The optional field `id` exists already, so `.freeink` stays version 2.
+2. Derive missing item ids from content instead of at random, and those of cut pieces from their line (`s/1`).
+3. A worker thread does network, encryption and hashing. It writes closed notes itself, in short transactions.
+4. Changes to the open note are applied on the UI thread, never during a stroke or while a text box is open, and also to the undo steps.
+5. **Move rows instead of rewriting them.** Rows are keyed by position, so a page added in front rewrites every row, and the triggers would copy the old text of each. `UPDATE pages SET n = n + 1` moves them, and only pages that changed are written. Records of the triggers are matched by page id, and the oldest one for a page counts.
+6. Settings, conflict messages and device list in English and Vietnamese, without the word "sync", as your guide asks.
+7. Reuse `ureq` and plain threads. New libraries: encryption only.
+8. Linked files, window state and settings stay on the device.
+9. The privacy page, README and Store texts say that notes stay on the computer. They must change with that release.
+
+Measured for point 5 with 200 pages of 300 lines (465 KB each), SQLite with the settings of the app, on this Mac. One save, median of 3:
+
+| | One page changed | Page added in front | File grows |
+|---|---|---|---|
+| Today, cloud off | 4 ms | 260 ms | 0 |
+| Triggers that copy the old text | 6 ms | 700 ms | 96 MB until it is sent |
+| Triggers, and rows are moved | 6 ms | 28 ms | 0 |
+
+This is SQLite alone, without the app. Stage 2 repeats it in the app with cloud on, and it is one of its acceptance tests. Saving runs on the UI thread, so even today's 260 ms can be felt.
+
+## 11. Protocol, performance, observability
+
+- `/v1` in the path, JSON for metadata, plain bytes for objects. `GET /v1/server` tells versions, limits and registration mode.
+- Encrypted parts carry a format number. A client that is too old for one shows "update FreeInk" and never overwrites that part.
+- An old protocol version works for at least 12 months after its successor. After that the answer is a clear "update required".
+- `docs/PROTOCOL.md` plus test vectors for encryption and merging, so others can write clients.
+- Health: `/health/live` and `/health/ready` (database, objects, free space). Metrics on a separate local port.
+- Logs: route name, status, duration, bytes, request id. Never names, tokens, hashes, bodies or IP addresses.
+
+Measured with synthetic ink: a page of 300 strokes is 472 KB of JSON and 131 KB compressed. One stroke is about 0.5 KB.
+- So a push waits 30 s after the last save, or 2 min during steady writing. Word files wait until closed, or 10 min.
+- Sending only changed items would save more, but adds a second path. Decide after measuring real use.
+
+Acceptance targets for the server, measured on this Mac (release build, disk flushed for every push, each push with 130 KB of upload before it):
+
+| | Target | 19 pushes/s | As fast as 16 devices can (66/s) |
+|---|---|---|---|
+| Push, p95 | 50 ms | 14–28 ms | 100 ms |
+| Changes, p95 | 20 ms | 7 ms | 73 ms |
+
+- 10,000 users with 30 pushes a day need 4 per second. That it runs on 2 cores of a rented server is not measured yet.
+- 200 uploads of 8 MB at once take 175 MB of memory. The target is 256 MB.
+
+Acceptance targets for the app, to be measured in stage 2:
+- Cloud off: no difference in `bench/run.mjs`. Cloud on: frame times and ink delay within its normal variation.
+- At most 40 MB more memory and one core while uploading, one request per 10 min when idle.
+
+## 12. Operations, cost, license
+
+Assumptions: 200 MB per user with history, 30 page versions a day, two devices. Server on Hetzner, objects on Cloudflare R2, second copy on Backblaze B2. Without tax and your time.
+- 100 users: 20 GB, about €7–10 a month.
+- 1,000 users: 200 GB, about €15–25.
+- 10,000 users: 2 TB and 9 million uploads a month, about €100–130.
+- **Word notes are the exception.** A `.docx` is sent as a whole after every change, and nothing of it can be shared with the last version. A file of 10 MB that is saved every 10 minutes fills 2 GB in about 200 saves, or four working days. The usual retention does not help enough: 48 versions of the last day, 40 hourly and 60 daily ones are 1.5 GB for this one file.
+- So stage 2 should send a Word file when it is closed, and at most once an hour while it is open. That still gives about 1.1 GB. A shorter history for large files would help more (14 daily versions: 0.6 GB), but it changes decision 7, so it is open.
+- If all 10,000 filled a 2 GB quota, it would be about €450. The quota decides the cost.
+- Prices: [R2](https://developers.cloudflare.com/r2/pricing/index.md) and [B2](https://www.backblaze.com/cloud-storage/pricing) from their own pages. For [Hetzner](https://costgoat.com/pricing/hetzner), sources disagree after two increases in 2026, so check before ordering.
+
+Upgrades:
+- The server copies its database before each migration. Rollback is the old image plus that copy, and clients send again what is missing.
+- Self-hosting needs 1 core, 512 MB, a local disk and a domain with TLS. Plain HTTP is allowed only on the same computer.
+- Privacy law (GDPR, Vietnam) needs a legal check before a public launch. I did not do one.
+
+License (FreeInk is MIT, and you are its only human committer):
+- **MIT**: simplest, code moves freely both ways. Anyone may run a closed version.
+- **Apache-2.0**: like MIT with a patent grant. Slightly more paperwork.
+- **AGPL-3.0**: whoever offers a changed server must publish its source. Its code cannot go into the MIT app, and changing it later needs every contributor.
+- MIT code can be used in an AGPL server, so an MIT `freeink-sync` fits both sides.
+
+## 13. Decisions for you
+
+1. **End-to-end encryption for everyone, no optional mode.** Recommended. Cost: nobody, including you, can rescue a user who lost password, recovery code and all devices.
+2. **SQLite instead of PostgreSQL.** Recommended. Cost: one server process. Choose PostgreSQL if you expect several servers soon. The rest of this design stays the same.
+3. **Page revisions with client merge, no CRDT.** Recommended. Cost: live collaboration needs more protocol later.
+4. **AGPL-3.0 for the server, MIT for `freeink-sync`.** Recommended. Cost: server code cannot move into the app. All MIT is the easy alternative.
+5. **User name and recovery code, no email, registration by invitation.** Recommended. Cost: no way to contact users about incidents, so a public launch probably adds an optional email.
+6. **Permanent page ids and content-based item ids in FreeInk (Stage 2).** Needed for safe sync. It writes an existing optional field. Older versions still open these notes.
+7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable.
+
+## 14. After approval
+
+- Stage 1 starts on a branch: `AGENTS.md` with your rules, `CLAUDE.md` pointing to it, this document as `docs/DESIGN.md`, then `freeink-sync`, the server, Compose, backup and restore, CI.
+- The first test is the simulator: several devices, random offline edits, lost connections, repeated and reordered requests, wrong clocks, crashes. All must end with the same digest and no lost item.
+- CI restores a real backup in every run, and tries every endpoint as another user.
+- No hosting, domain, email or other paid resource is created without asking you.
+
+Not checked yet: `freeink-core` on WebAssembly (target not installed), real handwriting sizes (I did not open your own library), Windows behavior. S3 is tested with a small server for it (versitygw), not with R2 or B2 yet.
+
+## 15. What changed since the approval
+
+The sections above are up to date. These are the places where they differ from what was approved:
+
+- Section 4: a push says what the client has seen of the account (`seen`), instead of naming a parent for each part. Clients merge a note as a whole anyway. The era is new.
+- Section 5: keys are derived instead of random. Sharing therefore starts with a new random key.
+- Section 3: the ids of old pages come from their content, not their position. Pieces of a cut line are one item.
+- Section 7: a session alone cannot change the password or the recovery code any more.
+- Section 8: retention counts from when a revision was replaced. Notes can be deleted for good at once.
+- Section 9: `rusty-s3` and `ureq` instead of `object_store`.
+- Section 10: rows are moved, not rewritten.
+- Section 11: no IP addresses in the log at all.

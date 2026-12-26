@@ -1,0 +1,1180 @@
+{
+ "account_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+ "file": {
+  "content": "255044462d312e372074657374",
+  "key": "P_pdSM11DXgX4OlfvoouhxYOxc2FB8PoRABWmPf5Am0",
+  "name": "f5833a28c21f80b77825d08037bd81d3d7d2107c87c20974b81384f7e962b710",
+  "object": "0176b3bd61f7bf2a4a6bbdda414516367474f61f7d62a5515b56f4ad0bda4235035c5516afb63540a67057320d88cfc247468105058c"
+ },
+ "ids": {
+  "after": {
+   "items": [
+    {
+     "color": null,
+     "id": "c-3379fd97e73307631adca2fe",
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 0.1,
+       "y": -0.0
+      }
+     ],
+     "width": 2
+    },
+    {
+     "color": null,
+     "id": "c-3379fd97e73307631adca2fe-2",
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 0.1,
+       "y": 0
+      }
+     ],
+     "width": 2.0
+    },
+    {
+     "id": "a",
+     "locked": true
+    },
+    {
+     "id": "c-5a3590fbe3ffbfe0a65167de"
+    }
+   ]
+  },
+  "before": {
+   "items": [
+    {
+     "color": null,
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 0.1,
+       "y": -0.0
+      }
+     ],
+     "width": 2
+    },
+    {
+     "color": null,
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 0.1,
+       "y": 0
+      }
+     ],
+     "width": 2.0
+    },
+    {
+     "id": "a",
+     "locked": true
+    },
+    {
+     "id": "a"
+    }
+   ]
+  }
+ },
+ "pages": [
+  {
+   "base": {
+    "items": [
+     {
+      "id": "a",
+      "x": 1
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "id": "a",
+      "x": 1
+     },
+     {
+      "id": "l",
+      "x": 2
+     }
+    ]
+   },
+   "lost": false,
+   "name": "both add",
+   "remote": {
+    "items": [
+     {
+      "id": "r",
+      "x": 3
+     },
+     {
+      "id": "a",
+      "x": 1
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "id": "r",
+      "x": 3
+     },
+     {
+      "id": "a",
+      "x": 1
+     },
+     {
+      "id": "l",
+      "x": 2
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "id": "a",
+      "x": 1
+     },
+     {
+      "id": "b",
+      "x": 1.5
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "id": "b",
+      "x": 1.5
+     }
+    ]
+   },
+   "lost": false,
+   "name": "one deletes, the other one changes",
+   "remote": {
+    "items": [
+     {
+      "id": "a",
+      "x": 2
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "id": "a",
+      "x": 2
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "erasures": [
+       1
+      ],
+      "id": "a"
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "erasures": [
+       1,
+       2
+      ],
+      "id": "a"
+     }
+    ]
+   },
+   "lost": false,
+   "name": "both erase",
+   "remote": {
+    "items": [
+     {
+      "erasures": [
+       1,
+       3
+      ],
+      "id": "a"
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "erasures": [
+       1,
+       3,
+       2
+      ],
+      "id": "a"
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "id": "a",
+      "text": "",
+      "x": 0,
+      "y": 0
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "id": "a",
+      "text": "l",
+      "x": 0,
+      "y": 0
+     }
+    ]
+   },
+   "lost": false,
+   "name": "both type",
+   "remote": {
+    "items": [
+     {
+      "id": "a",
+      "text": "r",
+      "x": 0,
+      "y": 0
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "id": "a",
+      "text": "r",
+      "x": 0,
+      "y": 0
+     },
+     {
+      "id": "c-f2d20375f95950258bab7e9b",
+      "text": "l",
+      "x": 24.0,
+      "y": 24.0
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "id": "a",
+      "text": "",
+      "x": 0,
+      "y": 0
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "id": "a",
+      "text": "l",
+      "x": 0,
+      "y": 0
+     }
+    ]
+   },
+   "lost": false,
+   "name": "one types, the other one moves",
+   "remote": {
+    "items": [
+     {
+      "id": "a",
+      "text": "",
+      "x": 5,
+      "y": 0
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "id": "a",
+      "text": "l",
+      "x": 5,
+      "y": 0
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "id": "a",
+      "x": 0
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "id": "a",
+      "x": 1
+     }
+    ]
+   },
+   "lost": true,
+   "name": "both move",
+   "remote": {
+    "items": [
+     {
+      "id": "a",
+      "x": 2
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "id": "a",
+      "x": 2
+     }
+    ]
+   }
+  },
+  {
+   "base": null,
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "id": "a",
+      "x": 1
+     },
+     {
+      "id": "b",
+      "x": 1
+     }
+    ]
+   },
+   "lost": false,
+   "name": "no common version",
+   "remote": {
+    "items": [
+     {
+      "id": "c",
+      "x": 1.0
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "id": "c",
+      "x": 1.0
+     },
+     {
+      "id": "b",
+      "x": 1
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [],
+    "pdf": {
+     "file": "f",
+     "parts": []
+    }
+   },
+   "extra": {
+    "items": [
+     {
+      "id": "b"
+     }
+    ],
+    "pdf": {
+     "file": "f",
+     "parts": []
+    }
+   },
+   "local": {
+    "items": [
+     {
+      "id": "a"
+     }
+    ],
+    "pdf": {
+     "file": "f",
+     "parts": []
+    }
+   },
+   "lost": false,
+   "name": "another layout of the PDF",
+   "remote": {
+    "items": [
+     {
+      "id": "b"
+     }
+    ],
+    "pdf": {
+     "file": "f",
+     "parts": [
+      1
+     ]
+    }
+   },
+   "result": {
+    "items": [
+     {
+      "id": "b"
+     }
+    ],
+    "pdf": {
+     "file": "f",
+     "parts": [
+      1
+     ]
+    }
+   }
+  },
+  {
+   "base": {
+    "items": [],
+    "new": 1,
+    "template": "ruled"
+   },
+   "extra": null,
+   "local": {
+    "items": [],
+    "new": 1,
+    "template": "blank"
+   },
+   "lost": false,
+   "name": "other fields",
+   "remote": {
+    "items": [],
+    "new": 2,
+    "template": "ruled"
+   },
+   "result": {
+    "items": [],
+    "new": 2,
+    "template": "blank"
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "color": "#111111",
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 140.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 180.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 220.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 260.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 300.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 340.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 380.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 420.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 460.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "color": "#111111",
+      "cut": [
+       0.0,
+       300.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 200.0,
+          "y": 80.0
+         },
+         {
+          "x": 200.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 200.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     },
+     {
+      "color": "#111111",
+      "cut": [
+       100.0,
+       0.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 200.0,
+          "y": 80.0
+         },
+         {
+          "x": 200.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s/1",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 200.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   },
+   "lost": true,
+   "name": "both cut a line",
+   "remote": {
+    "items": [
+     {
+      "color": "#111111",
+      "cut": [
+       0.0,
+       100.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 400.0,
+          "y": 80.0
+         },
+         {
+          "x": 400.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 400.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     },
+     {
+      "color": "#111111",
+      "cut": [
+       300.0,
+       0.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 400.0,
+          "y": 80.0
+         },
+         {
+          "x": 400.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s/1",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 400.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "color": "#111111",
+      "cut": [
+       0.0,
+       100.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 400.0,
+          "y": 80.0
+         },
+         {
+          "x": 400.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 400.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     },
+     {
+      "color": "#111111",
+      "cut": [
+       300.0,
+       0.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 400.0,
+          "y": 80.0
+         },
+         {
+          "x": 400.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s/1",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 400.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   }
+  },
+  {
+   "base": {
+    "items": [
+     {
+      "color": "#111111",
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 140.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 180.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 220.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 260.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 300.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 340.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 380.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 420.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 460.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   },
+   "extra": null,
+   "local": {
+    "items": [
+     {
+      "color": "#111111",
+      "cut": [
+       0.0,
+       300.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 200.0,
+          "y": 80.0
+         },
+         {
+          "x": 200.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 200.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     },
+     {
+      "color": "#111111",
+      "cut": [
+       100.0,
+       0.0
+      ],
+      "erasures": [
+       {
+        "even": true,
+        "points": [
+         {
+          "x": 200.0,
+          "y": 80.0
+         },
+         {
+          "x": 200.0,
+          "y": 120.0
+         }
+        ],
+        "width": 10.0
+       }
+      ],
+      "id": "s/1",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 200.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "smoothing": "off",
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   },
+   "lost": true,
+   "name": "one cuts a line, the other one recolors it",
+   "remote": {
+    "items": [
+     {
+      "color": "#0000ff",
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 140.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 180.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 220.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 260.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 300.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 340.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 380.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 420.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 460.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   },
+   "result": {
+    "items": [
+     {
+      "color": "#0000ff",
+      "id": "s",
+      "inkVersion": 2,
+      "kind": "stroke",
+      "points": [
+       {
+        "p": 0.5,
+        "x": 100.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 140.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 180.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 220.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 260.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 300.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 340.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 380.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 420.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 460.0,
+        "y": 100.0
+       },
+       {
+        "p": 0.5,
+        "x": 500.0,
+        "y": 100.0
+       }
+      ],
+      "tool": "pen",
+      "width": 2.0
+     }
+    ]
+   }
+  }
+ ],
+ "part": {
+  "content": {
+   "doc": {
+    "items": [
+     {
+      "id": "a",
+      "kind": "text",
+      "text": "Xin chào",
+      "x": 1.5
+     }
+    ],
+    "template": "ruled"
+   },
+   "format": 1,
+   "modified": 1800000000000
+  },
+  "note": "6f0c6e0a-6a3c-4f3e-8b1e-0d6d1a2b3c4d",
+  "note_key": "rgaaSJkYfi8XNb73thVPsA0jizg4YHo_sDcFVZQEqyc",
+  "objects": [
+   "01996c631c899829e407d40f5c40aaa4f5211f4d50856e21b3c8fe7ebe6b29a6a715395a6dc08b20f87088841157562aef5d60110e097db8d0295dc0bda933f7b022093d2356caf1e57183633c234934466c71a42de9f4b0dad8aeff2a63884b1fa50f9f97b17579b487fce8683dbb3a1f63758af7e1bdd06f581998175ee57277b7b7406bfa4a58243b50d142eb649532"
+  ],
+  "part": "0b9f1c52-7d0e-4c1b-9a77-5e2f6a8d9c10",
+  "rev": "c2f7f4b0-13a4-4f0e-9d55-2f1f0f4e7a61"
+ },
+ "password": {
+  "kdf": {
+   "memory_kib": 65536,
+   "passes": 3,
+   "salt": "_Pmks6s1Ew9N1E9DChirAQ"
+  },
+  "lock": {
+   "auth": "N2Q0sKzBaAzkJLqBFrMnCG4Rdh5TCUfgi0JRcUlaEX0",
+   "key": "ATplP7DnlHSZ4PIxmZVeN7pjy7sHQKeQcAbHr9j8mgcvCsDiAg7W-YEYRubn41BqtdMrcV7UdwAHf7n2Hjbw4A8lKIMKHyGF3A"
+  },
+  "password": "Mật khẩu 1"
+ },
+ "recovery": {
+  "code": "7QK2-0000-ABCD-EFGH-JKMN-PQRS-TVWX-YZ19",
+  "lock": {
+   "auth": "7BXfdP5B_gkqFYfyPxJHn3GuTjxpDZ3whPWdE9fposQ",
+   "key": "AetgLUmSF4ewn1_6zcn8nIZ4wZ9WnSmxmfnHpAkbPkWnrnuoh_JCuftSBtZCm9z68LhoZL0cI2eIwYUX1VT7K07y_kWsr-DvZQ"
+  }
+ },
+ "page_ids": {
+  "pages": [
+   {
+    "template": "ruled",
+    "items": []
+   },
+   {
+    "template": "ruled",
+    "items": [
+     {
+      "id": "a",
+      "kind": "text",
+      "text": "Xin chào",
+      "x": 1.5
+     }
+    ]
+   },
+   {
+    "template": "ruled",
+    "items": []
+   }
+  ],
+  "ids": [
+   "644fcb6a-ae66-8332-83b6-cf8c9c7c4326",
+   "11b458a0-dbb1-8100-915f-9784e2a6acbd",
+   "24a555d7-807d-84b6-886b-266e3742e38a"
+  ]
+ }
+}
