@@ -1,7 +1,7 @@
 //! The requests, their limits and what is written down about them.
 
 use crate::accounts::Caller;
-use crate::limits::{Busy, Who};
+use crate::limits::{self, Busy, Who};
 use crate::news::WAIT;
 use crate::objects::{free_space, name};
 use crate::{Cloud, Fault, backup};
@@ -139,7 +139,7 @@ impl FromRequestParts<Arc<Cloud>> for Caller {
             .to_string();
         let caller = work(cloud.clone(), move |c| c.caller(&token)).await;
         if caller.is_err() {
-            cloud.limits.check(address(parts, cloud))?; // somebody may be guessing
+            cloud.limits.check(Who::Address(address(parts, cloud)))?; // somebody may be guessing
         }
         let caller = caller?;
         cloud.limits.check(Who::Account(caller.account))?;
@@ -155,18 +155,19 @@ impl FromRequestParts<Arc<Cloud>> for Caller {
 type OfRequest = Arc<OnceLock<Busy>>;
 
 /// Somebody who is not signed in, and may ask only now and then.
-struct Stranger;
+struct Stranger(IpAddr);
 
 impl FromRequestParts<Arc<Cloud>> for Stranger {
     type Rejection = Fault;
 
     async fn from_request_parts(parts: &mut Parts, cloud: &Arc<Cloud>) -> Result<Self, Fault> {
-        cloud.limits.check(address(parts, cloud))?;
-        Ok(Self)
+        let address = address(parts, cloud);
+        cloud.limits.check(Who::Address(address))?;
+        Ok(Self(address))
     }
 }
 
-fn address(parts: &Parts, cloud: &Cloud) -> Who {
+fn address(parts: &Parts, cloud: &Cloud) -> IpAddr {
     // The proxy adds the last one. Those before it can be made up.
     let told = parts.headers.get_all("x-forwarded-for").iter().next_back();
     let told = told.and_then(|t| t.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
@@ -175,7 +176,7 @@ fn address(parts: &Parts, cloud: &Cloud) -> Who {
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|c| c.0.ip());
-    Who::address(told.or(direct).unwrap_or(IpAddr::from([0; 4])))
+    limits::network(told.or(direct).unwrap_or(IpAddr::from([0; 4])))
 }
 
 pub fn app(cloud: Arc<Cloud>) -> Router {
@@ -231,9 +232,15 @@ async fn kdf(State(cloud): App, _: Stranger, Message(ask): Message<AskKdf>) -> A
     answer(cloud, move |c| c.kdf(&ask.user)).await
 }
 
-async fn sign_in(State(cloud): App, _: Stranger, Message(ask): Message<SignIn>) -> Answer {
+async fn sign_in(
+    State(cloud): App,
+    Stranger(address): Stranger,
+    Message(ask): Message<SignIn>,
+) -> Answer {
     let user: String = ask.user.chars().take(64).collect();
-    cloud.limits.check(Who::User(user.to_ascii_lowercase()))?;
+    let user = user.to_ascii_lowercase();
+    cloud.limits.check(Who::Guess(user.clone(), address))?;
+    cloud.limits.check(Who::User(user))?;
     answer(cloud, move |c| c.sign_in(&ask)).await
 }
 
@@ -251,6 +258,7 @@ async fn set_locks(
     caller: Caller,
     Message(new): Message<NewLocks>,
 ) -> Answer {
+    cloud.limits.check(Who::Proof(caller.account))?;
     answer(cloud, move |c| c.set_locks(&caller, &new)).await
 }
 
@@ -260,6 +268,7 @@ async fn delete_account(
     caller: Caller,
     Message(ask): Message<DeleteAccount>,
 ) -> Answer {
+    cloud.limits.check(Who::Proof(caller.account))?;
     work(cloud.clone(), move |c| c.delete_account(&caller, &ask)).await?;
     // If this fails or the server stops, the next `upkeep` does it.
     tokio::task::spawn_blocking(move || cloud.clear_deleted_accounts());
@@ -326,6 +335,7 @@ async fn forget(
     caller: Caller,
     Message(ask): Message<Forget>,
 ) -> Answer {
+    cloud.limits.check(Who::Proof(caller.account))?;
     let account = caller.account;
     let unused = work(cloud.clone(), move |c| c.forget(&caller, &ask)).await?;
     // If this fails or the server stops, `upkeep` finds them.

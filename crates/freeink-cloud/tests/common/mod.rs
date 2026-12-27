@@ -82,9 +82,21 @@ impl Server {
         token: Option<&str>,
         body: impl Into<Body>,
     ) -> (u16, Vec<u8>) {
+        let bearer = token.map(|token| format!("Bearer {token}"));
+        let header = bearer.as_deref().map(|bearer| ("authorization", bearer));
+        self.ask(method, path, header.as_slice(), body)
+    }
+
+    pub fn ask(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: impl Into<Body>,
+    ) -> (u16, Vec<u8>) {
         let mut request = axum::http::Request::builder().method(method).uri(path);
-        if let Some(token) = token {
-            request = request.header("authorization", format!("Bearer {token}"));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
         }
         let request = request.body(body.into()).unwrap();
         self.runtime.block_on(async {
