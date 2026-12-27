@@ -168,6 +168,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - A version is everything that one push left behind. The server thins out each page for itself, so an old version may lack the exact revision of a page. Then the page is the one before it, or else the one after. Pages that are gone altogether are counted, and the user is told.
 - What lost a conflict is a version, too. It says on which device it was, and that the note does not have it.
 - Looking at the history needs one request for each page, and the list of deleted notes one for each note that was ever deleted.
+- The client groups revisions by part. When one push has both a merged page and a conflict copy, selecting the copy shows the original local page. The same applies to the manifest.
 - An object goes with the last revision that needs it. One that no revision ever needed goes after 7 days, so uploads in progress are safe.
 
 Backups do not depend on sync:
@@ -175,6 +176,7 @@ Backups do not depend on sync:
 - `freeink-cloud backup` writes a consistent database copy, then copies new objects to a second place with other credentials. Deletions there wait 35 days.
 - A backup leaves out what the server itself drops within the hour: of a page that somebody writes on, it takes one version of every 5 minutes. With all of them, an hour of steady writing would put 720 objects there instead of 12, for 35 days.
 - A server knows its own backups. A new one that finds those of another server in its place writes nothing, and `/health/backup` says so. Otherwise an empty copy would be the newest one, and the good ones would go after some weeks.
+- If an object comes back and is deleted again, its last deletion starts the wait for removing it from backups. Objects stay at least as long as the two days of complete snapshots.
 - One damaged object does not stop a backup. It counts as not complete, says so in the log and at `/health/backup`, and gets the object as soon as it is there again.
 - Targets for the official service: lose at most 1 h of server data, be back within 2 h.
 - After a restore, the era differs, and clients send again what the server lacks. So a server must be set back with `restore`, or with `repair` if there is only an old copy of its disk.
@@ -312,6 +314,13 @@ Web and phones: there is no such app, and nothing was added for one. What was ch
 - **Memory**: large files go to the disk in pieces of at most 8 MiB, but a note that is fetched is in memory with all its new pages, as text. 120 pages with 300 lines each, 51 MB of text, took 114 MB. When the pages were parsed, they took 2 GB. The program for the browser has 1.4 MB, and took 65 MB while it ran, nearly all for the password.
 - **One note only**, or only the titles, can be fetched with the protocol as it is. The ready-made `Client` always fetches everything. A phone app would need a library that knows of pages that are not on the device; `Library` has no word for that yet.
 - **Sleep**: every request can be cut and sent again, so nothing special is needed. The server cannot wake a phone. That would go through Apple or Google.
+
+Local client measurements on an Apple silicon Mac, release build, median of seven runs against `745da60`. Setup and network time are excluded.
+
+| Work | Before | After |
+|---|---:|---:|
+| Ask for the common version of each of 2,000 newly marked pages, using the existing index on note and part | 263 ms | 11.9 ms |
+| Build and list the history of 100 pages with 100 edits each and one unchanged manifest, grouping revisions by part | 61.5 ms | 1.21 ms |
 
 ## 12. Operations, cost, license
 

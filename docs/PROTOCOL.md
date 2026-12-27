@@ -349,8 +349,8 @@ Whenever something local is not in the result, send the local version as a `copy
 
 ## Showing the history
 
-- A push has one `seq`, so all revisions with the same `seq` belong together: a version. One with `copy` is a version of its own.
-- The note at a version: for each part the newest revision without `copy` up to that `seq`. The manifest names the pages.
+- A push has one `seq`. Its ordinary revisions form a version. Its conflict copies form a separate version. To show that version, use the copy of each part that has one at that `seq`, including the manifest. Use the ordinary version for the other parts.
+- For an ordinary version, take the newest revision of each part without `copy` up to that `seq`. The manifest names the pages.
 - Old revisions become fewer, for each part on its own, the first ones after an hour. If one of the newest revisions is gone when you fetch it (`not_found`), it was replaced meanwhile: ask for the changes again. If a page has none that is old enough any more, show the oldest one that is left. Say so if it has none at all.
 - To bring a version back, send it as a new note with a new id. Then the present one cannot get lost.
 - A deleted note is one whose newest manifest has no `body`. Its history has the last content until it is removed.

@@ -8,6 +8,12 @@ use freeink_cloud::{backup, now, repair};
 use freeink_sync::wire::*;
 use uuid::Uuid;
 
+/// Reading a folder fails like a bad place on the disk.
+fn bad_place(file: &std::path::Path) {
+    std::fs::remove_file(file).unwrap();
+    std::fs::create_dir(file).unwrap();
+}
+
 #[test]
 fn a_backup_with_gaps_is_still_good_for_the_rest() {
     let folder = Folder::new();
@@ -32,8 +38,15 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
         at("backup/objects").join(name)
     };
     std::fs::write(name("newest"), "damaged").unwrap();
-    std::fs::remove_file(name("title")).unwrap();
+    bad_place(&name("title"));
+    let bad = repair::check_backup(&config("first"), &to).unwrap();
+    assert_eq!(bad, 2, "one that cannot be read does not hide the others");
+    // A retry finds a damaged object from the first attempt at the destination.
+    let leftover = at("second/objects").join(freeink_cloud::objects::name(1, &Hash::of(b"new")));
+    std::fs::create_dir_all(leftover.parent().unwrap()).unwrap();
+    std::fs::write(&leftover, "bad").unwrap();
     assert_eq!(backup::restore(&config("second"), &to, None).unwrap(), 2);
+    assert_eq!(std::fs::read(leftover).unwrap(), b"new");
     assert!(
         backup::restore(&config("second"), &to, None).is_err(),
         "it is not empty"
@@ -138,6 +151,43 @@ fn old_backups_go_and_take_their_objects_with_them() {
 }
 
 #[test]
+fn a_second_deletion_restarts_the_wait_for_backup_objects() {
+    let folder = Folder::new();
+    let to = folder.0.join("backup").to_string_lossy().to_string();
+    let mut settings = config(&folder.0.join("data"));
+    settings.backup_keep = DAY;
+    let server = Server::with(settings.clone());
+    let mut ann = User::new(&server, "ann");
+    let hash = Hash::of(b"again");
+    ann.api.put(b"again".into()).unwrap();
+    let copy = backup::backup(&settings, &to).unwrap();
+    // The same object had been deleted once before this backup, and once after.
+    server.cloud.upkeep(now() + 8 * DAY).unwrap();
+    server
+        .cloud
+        .db
+        .write(|tx| {
+            // Even with a shorter setting, all snapshots of the last two days stay.
+            tx.execute("UPDATE removed SET at = ?1", [now() - 36 * 3600])?;
+            let old = now() - 3 * DAY;
+            tx.execute(
+                "INSERT INTO removed VALUES (1, ?1, ?2)",
+                rusqlite::params![hash.0, old],
+            )?;
+            tx.execute("UPDATE done SET at = ?1 WHERE name LIKE 'tidy %'", [old])?;
+            Ok(())
+        })
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    backup::backup(&settings, &to).unwrap();
+    let restored = config(&folder.0.join("other"));
+    assert_eq!(
+        backup::restore(&restored, &to, Some(&copy.name)).unwrap(),
+        0
+    );
+}
+
+#[test]
 fn a_backup_has_one_version_of_5_minutes_and_everything_that_they_need() {
     let folder = Folder::new();
     let place = folder.0.join("backup");
@@ -197,6 +247,11 @@ fn a_new_server_does_not_write_over_the_backup_of_another_one() {
     drop(Server::with(config("empty")));
     let refused = backup::backup(&config("empty"), &to).err().unwrap();
     assert!(refused.to_string().contains("another server"), "{refused}");
+    let damaged = folder.0.join(format!("backup/db/{}.db", now() + DAY));
+    std::fs::write(&damaged, "bad").unwrap();
+    assert!(backup::backup(&config("empty"), &to).is_err());
+    assert!(backup::backup(&config("first"), &to).is_err());
+    std::fs::remove_file(damaged).unwrap();
     assert_eq!(backup::restore(&config("second"), &to, None).unwrap(), 0);
     assert_eq!(repair::check(&config("second"), None).unwrap(), []);
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -273,6 +328,47 @@ fn a_job_that_fails_is_tried_again_after_an_hour() {
     std::fs::remove_file(&objects).unwrap();
     server.cloud.take_care(day + 60 * 60 + 1).unwrap();
     assert!(!is_done(day) && is_done(day + 60 * 60 + 1));
+}
+
+#[test]
+fn repair_leaves_revisions_alone_when_the_backup_cannot_be_read() {
+    let folder = Folder::new();
+    let mut config = config(&folder.0.join("data"));
+    let to = folder.0.join("backup");
+    config.backup_to = Some(to.to_string_lossy().into());
+    let server = Server::with(config.clone());
+    let note = Uuid::new_v4();
+    User::new(&server, "ann").write(note, MANIFEST, "note");
+    backup::backup(&config, config.backup_to.as_ref().unwrap()).unwrap();
+    drop(server);
+    std::fs::remove_dir_all(&config.objects).unwrap();
+    let offline = folder.0.join("offline");
+    std::fs::rename(&to, &offline).unwrap();
+    std::fs::write(&to, "unavailable").unwrap();
+    assert!(repair::repair(&config).is_err());
+    std::fs::remove_file(&to).unwrap();
+    assert!(
+        repair::repair(&config).is_err(),
+        "the backup disk is absent"
+    );
+    std::fs::remove_dir(&to).unwrap();
+    std::fs::rename(offline, to).unwrap();
+    assert_eq!(repair::repair(&config).unwrap(), 0);
+    let name = freeink_cloud::objects::name(1, &Hash::of(b"note"));
+    let object = folder.0.join("data/objects").join(&name);
+    assert_eq!(std::fs::read(&object).unwrap(), b"note");
+
+    // One bad place on the disk, and nothing in the backup: the command says what is in the way.
+    std::fs::remove_file(folder.0.join("backup/objects").join(&name)).unwrap();
+    bad_place(&object);
+    let why = repair::repair(&config).unwrap_err().to_string();
+    assert!(why.contains(&name), "{why}");
+    let daily = (0..7).filter_map(|part| repair::check(&config, Some(part)).err());
+    let daily: Vec<_> = daily.map(|why| why.to_string()).collect();
+    assert_eq!(daily.len(), 1);
+    assert!(!daily[0].contains(&name), "no names in the log");
+    std::fs::remove_dir(&object).unwrap();
+    assert_eq!(repair::repair(&config).unwrap(), 1);
 }
 
 #[test]

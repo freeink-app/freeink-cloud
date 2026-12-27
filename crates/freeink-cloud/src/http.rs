@@ -441,6 +441,7 @@ impl Drop for Upload {
 }
 
 const TOO_LARGE: Fault = Fault::Say(Problem::TooLarge, "An object has at most 8 MB");
+const INCOMPLETE: Fault = Fault::Say(Problem::Invalid, "The object is incomplete or damaged");
 
 async fn put_object(
     State(cloud): App,
@@ -472,15 +473,15 @@ async fn put_object(
     let mut upload = begin.await?;
     let mut body = request.into_body().into_data_stream();
     // An error, a pause or a client that went away leaves an incomplete object, which is refused.
-    while let Some(Ok(bytes)) = body.next().await {
+    while let Some(bytes) = body.next().await {
+        let bytes = bytes.map_err(|_| INCOMPLETE)?;
         let add = move |_: &Cloud| upload.add(&bytes).map(|()| upload);
         upload = work(cloud.clone(), add).await?;
     }
     let add = move |c: &Cloud, caller: &Caller| {
         let size = upload.size as u64;
         if hash != Hash(upload.content.clone().finalize().into()) || size == 0 {
-            let message = "The object is incomplete or damaged";
-            return Err(Fault::Say(Problem::Invalid, message));
+            return Err(INCOMPLETE);
         }
         c.check_quota(caller, hash, size)?; // the client may not have told the size
         upload.file.sync_all()?;

@@ -132,7 +132,7 @@ All settings are environment variables. [.env.example](../.env.example) lists th
 | `FREEINK_KEEP_DELETED_DAYS` | 30 | How long a deleted note can come back |
 | `FREEINK_BACKUP_TO` | none | A folder or `s3://bucket/folder` |
 | `FREEINK_BACKUP_HOURS` | 24 | How often |
-| `FREEINK_BACKUP_KEEP_DAYS` | 35 | How long copies stay |
+| `FREEINK_BACKUP_KEEP_DAYS` | 35 | How long copies and their objects stay, at least two days |
 | `FREEINK_OBJECTS` | in the data folder | `s3://bucket/folder`, or another folder |
 | `FREEINK_METRICS_BIND` | off | Address for Prometheus, such as `127.0.0.1:9090` |
 | `FREEINK_LOG` | `info` | `error`, `warn`, `info` or `debug` |
@@ -154,7 +154,7 @@ freeink-cloud backup s3://bucket/freeink
 - Everything in it is encrypted but the user names, device names, sizes and times. It has no sessions, so it opens no account.
 - Give the backup a key of its own that cannot delete, if your company offers it. The server then says in the log that old backups could not be removed, and all is well. Remove old files with a rule of the bucket, but **never files under `objects/`**: an old one may be needed by the newest backup.
 - It has one version of every 5 minutes of a page, and not each of the last hour.
-- **One place for one server.** A server refuses to write into the backup of another one, such as the one that it replaces. Restore that one first.
+- **One place for one server.** A server refuses to write into the backup of another one, such as the one that it replaces. Restore that one first. If the server cannot verify the owner of an unexpected copy, it stops the backup. Check the disk or bucket and the newest database copy before trying again.
 - A backup that fails is tried again after an hour. If objects are missing or damaged on the server, the backup has everything else, and says that it is not complete.
 
 The server looks at every object in its data folder once a week, and fetches one that is missing or damaged from the backup. `freeink-cloud check` does the same at once. `freeink-cloud check <place>` reads a whole backup and tells what it lacks. Still, try to restore one now and then: a backup that was never tried is none.
@@ -175,11 +175,13 @@ echo FREEINK_DATA=/data/new >> .env
 docker compose --profile tls up -d
 ```
 
-It takes the newest copy. `restore <place> db/<time>.db` takes an older one.
+It takes the newest copy. `restore <place> db/<time>.db` takes an older one. After an interrupted restore, retry with the same destination. The server checks each object already there before reusing it. With S3 this reads the full object.
 
 Then all devices have to sign in again. They notice that the server came back from a backup, and send what it lacks. So only notes are lost that no device has any more. If objects are missing in the backup, the command says how many, and restores everything else.
 
 **Never just start a server with an old data folder,** such as a snapshot of the disk. The devices cannot notice that, and may take old pages for new ones. If there is nothing else, stop the server and run `freeink-cloud repair` before it starts again. It is also for objects that are lost and in no backup. The devices then compare everything, as after `restore`, and send what they still have.
+
+When an object cannot be recovered, `repair` removes the revisions that need it. If a read fails or the configured backup has no database copies, it stops before removing revisions, and names the file. Check that the disk is mounted or the bucket is reachable, then try again. If only that file is bad, move it away first.
 
 ## Move
 

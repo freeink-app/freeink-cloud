@@ -115,6 +115,10 @@ impl FileRef {
 
     pub(crate) fn pieces(&self) -> Result<Vec<Piece>, Error> {
         let count = self.objects.len();
+        // Check the declared size before allocating anything based on it.
+        if self.parts.is_empty() && self.size.div_ceil(PIECE as u64) != count as u64 {
+            return Err(Error::Damaged("a file"));
+        }
         let sizes: Vec<u64> = match self.parts.is_empty() {
             true => even(self.size).collect(),
             false => self.parts.iter().map(|p| p.size).collect(),
@@ -300,6 +304,10 @@ mod tests {
             |to: &mut FileRef| to.objects.truncate(1),
             |to: &mut FileRef| to.parts[0].size = u64::MAX,
             |to: &mut FileRef| to.parts.clear(),
+            |to: &mut FileRef| {
+                to.parts.clear();
+                to.size = u64::MAX;
+            },
         ] {
             let mut to = good.clone();
             change(&mut to);
