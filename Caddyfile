@@ -1,0 +1,10 @@
+{
+	# Otherwise Caddy writes down the address of everybody who asks while the server is away.
+	log default {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
+}
+
+{$DOMAIN} {
+	reverse_proxy server:8080
+}
