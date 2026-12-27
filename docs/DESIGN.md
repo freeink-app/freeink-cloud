@@ -4,7 +4,7 @@ Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeIn
 
 - Stage 1, the server and `freeink-sync`: done.
 - Stage 2, the desktop app (section 10): done, and in FreeInk since 1.17.0.
-- Stage 3, recovery and ownership of data: done here. The app has it from the release after 1.17.0 on.
+- Stage 3, recovery and ownership of data: done, and in FreeInk since 1.18.0.
 - Stage 4, hardening for production: not started.
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
