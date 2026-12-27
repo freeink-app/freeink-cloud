@@ -497,7 +497,13 @@ fn compare(world: &World, seed: u64) {
         assert_eq!(ids(&state.notes), ids(&first.notes), "{at}");
         for (id, note) in &state.notes {
             let other = &first.notes[id];
-            assert!(same(&note.manifest, &other.manifest), "{at}");
+            let [ours, theirs] = [note, other].map(|note| {
+                let mut manifest = note.manifest.clone();
+                let folder = manifest["folder"].take(); // no field is as good as `null`
+                manifest["folder"] = folder;
+                manifest
+            });
+            assert!(same(&ours, &theirs), "{at}\n{ours}\n{theirs}");
             for (page, doc) in &note.pages {
                 // An old program has everything, and shows what it knows.
                 let all = &state.synced[&(*id, *page)].doc;

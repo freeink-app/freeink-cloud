@@ -152,10 +152,11 @@ The content is this JSON, compressed as raw deflate and cut into pieces of 8,388
 ### Manifest
 
 ```json
-{"title": "…", "created": 1800000000000, "word": null, "pages": ["<page id>", "…"]}
+{"title": "…", "created": 1800000000000, "word": null, "folder": "…", "pages": ["<page id>", "…"]}
 ```
 
 - `title` has at most 200 letters. `created` is in milliseconds, by the clock of a device.
+- `folder` is the name of the folder that the note lies in. Without one it is `null` or missing. There is no list of folders, and an empty one is not sent. Older programs keep this field.
 - A note has 1 to 2000 pages.
 - With `word`, the id of a file, the note **is that `.docx`**. Its pages are blank and only tell how many there are: do not show them. See "Word files".
 
@@ -324,7 +325,7 @@ Sequence numbers jump ahead with every restore, so a number is never used twice.
 
 `base` is the common version, `local` what is here, `remote` what is on the server.
 
-**Fields** of a page or manifest: if only one side changed one, that value counts. If both did, that of the server stays. Without a common version, a `word` file counts more than `null`.
+**Fields** of a page or manifest: if only one side changed one, that value counts. If both did, that of the server stays. Without a common version, a `word` file or `folder` counts more than `null` or no field.
 
 **Items**, by id:
 - Only on one side and not in `base`: it stays. Untouched on one side, changed or deleted on the other: so it is.

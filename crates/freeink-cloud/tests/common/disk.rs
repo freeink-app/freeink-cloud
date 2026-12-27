@@ -197,7 +197,11 @@ impl Disk {
         if let Some(word) = note.manifest["word"].as_str() {
             fields["word"] = json!({"file": word});
         }
-        assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), fields);
+        let mut json: Value = serde_json::from_str(&json).unwrap();
+        fields["folder"] = note.manifest["folder"].clone();
+        let folder = json["folder"].take(); // no field is as good as `null`
+        json["folder"] = folder;
+        assert_eq!(json, fields);
         assert_eq!(fields["modified"], note.modified);
         assert_eq!(fields["title"], note.manifest["title"]);
         assert!(same(&fields["created"], &note.manifest["created"]));
@@ -226,6 +230,7 @@ fn save_row(conn: &Connection, id: Uuid, note: &Note) {
     if let Some(word) = manifest["word"].as_str() {
         json["word"] = json!({"file": word});
     }
+    json["folder"] = manifest["folder"].clone();
     let sql = "INSERT INTO notes (id, title, created, modified, json) VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT(id) DO UPDATE SET title = excluded.title, modified = excluded.modified,
             json = excluded.json";

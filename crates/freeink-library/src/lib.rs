@@ -111,6 +111,22 @@ pub fn turn_on(conn: &Connection, leave_out: &[Uuid]) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+/// Gives notes the folders that came while a program without folders was in use, and marks those
+/// that have one of which the cloud does not know. An app that knows folders calls this before it
+/// reads the notes, or its next save would take them out again.
+pub fn catch_up(conn: &Connection) -> rusqlite::Result<()> {
+    let sql = "UPDATE notes SET json = json_set(notes.json, '$.folder', c.json ->> '$.folder')
+        FROM cloud_synced c WHERE c.note = notes.id AND c.part = ''
+            AND json_type(c.json, '$.folder') = 'text'
+            AND json_type(notes.json, '$.folder') IS NULL";
+    conn.execute(sql, [])?;
+    // The trigger of a save marks them.
+    let sql = "UPDATE notes SET json = notes.json FROM cloud_synced c
+        WHERE c.note = notes.id AND c.part = '' AND json_type(notes.json, '$.folder') = 'text'
+            AND c.json ->> '$.folder' IS NOT notes.json ->> '$.folder'";
+    conn.execute(sql, []).map(drop)
+}
+
 /// Forgets everything about the cloud. The notes stay as they are.
 pub fn turn_off(conn: &Connection) -> rusqlite::Result<()> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
@@ -316,10 +332,23 @@ impl Notebook {
         let pages: Option<Vec<Uuid>> = pages_of(&self.conn, note)?.into_iter().collect();
         let pages = pages.filter(|pages| !pages.is_empty());
         let pages = pages.ok_or(Error::Damaged("a note without readable pages"))?;
-        let word = &serde_json::from_str::<Value>(&json)?["word"]["file"];
-        Ok(Some(json!({
-            "title": title, "created": created, "word": word, "pages": pages,
-        })))
+        let row: Value = serde_json::from_str(&json)?;
+        let mut manifest = json!({
+            "title": title, "created": created, "word": row["word"]["file"], "pages": pages,
+        });
+        let sent = self.common(note, MANIFEST)?;
+        let sent = sent.and_then(|both| both.doc.get("folder").cloned());
+        // Without the field, a program saved the note that knows no folders: see `catch_up`. The
+        // others write `null`, which counts only against something that was sent.
+        let folder = match row.get("folder") {
+            Some(folder) if folder.is_string() => Some(folder.clone()),
+            Some(_) => sent.map(|_| Value::Null),
+            None => sent,
+        };
+        if let Some(folder) = folder {
+            manifest["folder"] = folder;
+        }
+        Ok(Some(manifest))
     }
 
     fn common(&self, note: &str, part: Uuid) -> Outcome<Option<Common>> {

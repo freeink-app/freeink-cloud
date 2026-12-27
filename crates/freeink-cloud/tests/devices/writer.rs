@@ -216,7 +216,7 @@ pub fn write(world: &World, library: &Shared, random: &mut Random, program: &Pro
         let note = state.notes.get_mut(&id).unwrap();
         let pages = note.manifest["pages"].as_array_mut().unwrap();
         let mut parts = vec![MANIFEST];
-        match random.below(4) {
+        match random.below(5) {
             0 if pages.len() > 1 => {
                 let gone: Uuid = pages
                     .remove(random.below(ids.len()))
@@ -232,6 +232,10 @@ pub fn write(world: &World, library: &Shared, random: &mut Random, program: &Pro
             }
             1 if pages.len() > 1 => pages.swap(0, random.below(ids.len())),
             2 => replace(world, &mut note.manifest["title"]),
+            3 if !old => {
+                let folders = [Some("Math"), Some("Physics"), None];
+                note.manifest["folder"] = json!(random.pick(&folders).unwrap());
+            }
             _ => {
                 let new = random.id();
                 pages.insert(random.below(ids.len() + 1), json!(new));

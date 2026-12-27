@@ -41,7 +41,7 @@ Corrections that shape the design:
 ## 3. Data model
 
 - **Note**: the existing UUID. **Page**: a permanent UUID, new for the app. **Item**: the existing id, unique within its note.
-- **Part**: what gets a version. A note has one manifest part (title, created, page order, list of files) and one part per page.
+- **Part**: what gets a version. A note has one manifest part (title, created, folder, page order, list of files) and one part per page.
 - **Revision**: a random id made by the client, the server's sequence number and time, the device, and the objects that it needs. Every revision names its files itself, so any one can be restored alone.
 - **Object**: at most 8 MiB of ciphertext, immutable, named by its SHA-256, private to one account.
 - Large files are lists of objects. The list and the file's key are inside the encrypted parts that show the file.

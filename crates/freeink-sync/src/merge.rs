@@ -340,12 +340,14 @@ pub fn manifests(
     let mut remote = remote.clone();
     let mut local = local.clone();
     if base.is_none() {
-        // Nobody can say that the other side took the file away.
-        let word = |v: &Value| v.get("word").filter(|word| !word.is_null()).cloned();
-        match (word(&local), word(&remote)) {
-            (Some(word), None) => remote["word"] = word,
-            (None, Some(word)) => local["word"] = word,
-            _ => {}
+        // Nobody can say that the other side took the file or the folder away.
+        for name in ["word", "folder"] {
+            let field = |v: &Value| v.get(name).filter(|field| !field.is_null()).cloned();
+            match (field(&local), field(&remote)) {
+                (Some(field), None) => remote[name] = field,
+                (None, Some(field)) => local[name] = field,
+                _ => {}
+            }
         }
     }
     let (mut doc, lost) = fields(base, &local, &remote, &["pages"]);
@@ -543,15 +545,18 @@ mod tests {
     }
 
     #[test]
-    fn a_word_file_stays_without_a_common_version() {
-        let note = |word: Value| json!({"title": "t", "word": word, "pages": []});
-        let merge = |local, remote| {
-            let merged = manifests(None, &note(local), &note(remote), |_| false, |_| false);
-            merged.doc["word"].clone()
-        };
-        assert_eq!(merge(json!("a"), Value::Null), "a");
-        assert_eq!(merge(Value::Null, json!("a")), "a");
-        assert_eq!(merge(json!("a"), json!("b")), "b"); // and the client keeps a second note
+    fn a_word_file_and_a_folder_stay_without_a_common_version() {
+        for name in ["word", "folder"] {
+            let note = |field: Value| json!({"title": "t", name: field, "pages": []});
+            let merge = |local, remote| {
+                let merged = manifests(None, &note(local), &note(remote), |_| false, |_| false);
+                (merged.doc[name].clone(), merged.lost)
+            };
+            assert_eq!(merge(json!("a"), Value::Null), (json!("a"), false));
+            assert_eq!(merge(Value::Null, json!("a")), (json!("a"), false));
+            // The client keeps a second note of another Word file.
+            assert_eq!(merge(json!("a"), json!("b")), (json!("b"), true));
+        }
     }
 
     #[test]
