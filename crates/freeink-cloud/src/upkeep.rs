@@ -3,11 +3,12 @@
 use crate::accounts::{Caller, SESSION, demand};
 use crate::objects::name;
 use crate::sync::{BLOCK, ROW};
-use crate::{Cloud, Fault, backup, now};
+use crate::{Cloud, Fault, backup, now, repair};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::collections::BTreeSet;
 use std::io;
+use std::time::Instant;
 use uuid::Uuid;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -17,12 +18,21 @@ const ALL: i64 = 60 * 60;
 const LARGE: i64 = 1 << 20;
 /// Objects that no revision needs. An upload may take days until its push comes.
 const UNUSED: i64 = 7 * DAY;
+/// How many revisions or objects go at once. More would hold up the requests.
+const STEP: usize = 500;
 
 impl Cloud {
     /// What is due of the daily jobs and backups.
     pub fn take_care(&self, now: i64) -> Result<(), Fault> {
+        if self.is_clock_strange(now)? {
+            return Ok(());
+        }
         if self.is_due("upkeep", DAY, now)? {
             self.upkeep(now)?;
+            // Every object once a week. S3 looks after its objects itself.
+            if !self.config.objects.starts_with("s3://") {
+                repair::check(&self.config, Some(now / DAY % 7))?;
+            }
         } else if self.is_due("thin", 10 * 60, now)? {
             self.thin_recent(now)?;
         }
@@ -44,6 +54,21 @@ impl Cloud {
         Ok(())
     }
 
+    /// With a clock that is years ahead, all of the history would be too old. If time makes a jump,
+    /// nothing is removed for a day, so that somebody can set the clock right.
+    fn is_clock_strange(&self, now: i64) -> Result<bool, Fault> {
+        let sql = "SELECT max(at) FROM done WHERE name IN ('upkeep', 'thin')";
+        let last: Option<i64> = self
+            .db
+            .read(|tx| Ok(tx.query_row(sql, [], |r| r.get(0))?))?;
+        if last.is_some_and(|at| at < now - 30 * DAY) {
+            tracing::warn!("the clock made a jump, or the server was off for a month");
+            self.db.set_done("thin", now)?;
+            self.db.set_done("strange clock", now)?;
+        }
+        self.db.was_done("strange clock", DAY, now)
+    }
+
     /// Whether a job is due. If so, it counts as done from now on.
     fn is_due(&self, job: &str, every: i64, now: i64) -> Result<bool, Fault> {
         let is_due = !self.db.was_done(job, every, now)?;
@@ -54,6 +79,7 @@ impl Cloud {
     }
 
     /// Everything that is to be done once a day. `now` is in seconds since 1970.
+    /// It goes on in small steps, and leaves half of the time to the requests.
     pub fn upkeep(&self, now: i64) -> Result<(), Fault> {
         self.clear_deleted_accounts()?;
         let accounts: Vec<i64> = self.db.read(|tx| {
@@ -72,7 +98,7 @@ impl Cloud {
             }
             self.purge_deleted_notes(account, now)?;
             self.remove_unused(account, now)?;
-            self.db.write(|tx| count_bytes(tx, account))?;
+            gently(|| self.db.write(|tx| count_bytes(tx, account)))?;
         }
         self.db.write(|tx| {
             tx.execute("DELETE FROM sessions WHERE used < ?1", [now - SESSION])?;
@@ -101,7 +127,8 @@ impl Cloud {
     /// stays, and for a shorter time, but a deleted note keeps its last one until all of it goes.
     fn thin_out(&self, account: i64, note: Uuid, now: i64) -> Result<(), Fault> {
         let keep = self.config.retention;
-        let unused = self.db.write(|tx| {
+        // What was replaced so long ago does not change any more, so a push may come between.
+        let find = |tx: &Transaction| {
             let mut old = tx.prepare_cached(
                 "WITH events AS MATERIALIZED (
                     SELECT seq, max(at) AS at FROM revisions AS e WHERE account = ?1 AND note = ?2
@@ -140,7 +167,17 @@ impl Cloud {
                 LARGE,
             ];
             let old = old.query_map(ask, |r| r.get(0))?;
-            let old = old.collect::<Result<Vec<Uuid>, _>>()?;
+            Ok(old.collect::<Result<Vec<Uuid>, _>>()?)
+        };
+        let old = gently(|| self.db.read(find))?;
+        for some in old.chunks(STEP) {
+            gently(|| self.remove_revisions(account, some, now))?;
+        }
+        Ok(())
+    }
+
+    fn remove_revisions(&self, account: i64, old: &[Uuid], now: i64) -> Result<(), Fault> {
+        let unused = self.db.write(|tx| {
             let mut objects = BTreeSet::new();
             for rev in old {
                 let rev = params![account, rev];
@@ -158,30 +195,36 @@ impl Cloud {
     }
 
     fn purge_deleted_notes(&self, account: i64, now: i64) -> Result<(), Fault> {
-        self.db.write(|tx| {
-            let mut old = tx.prepare_cached(
-                "SELECT note FROM notes WHERE account = ?1 AND deleted < ?2 AND purged = 0",
-            )?;
-            let old =
-                old.query_map([account, now - self.config.retention.deleted], |r| r.get(0))?;
-            for note in old.collect::<Result<Vec<Uuid>, _>>()? {
-                keep_newest(tx, account, note)?;
-            }
-            Ok(())
-        })
+        let sql =
+            "SELECT note FROM notes WHERE account = ?1 AND deleted < ?2 AND purged = 0 LIMIT 1";
+        let ask = [account, now - self.config.retention.deleted];
+        let purge = |tx: &Transaction| {
+            let note = tx.prepare_cached(sql)?.query_row(ask, |r| r.get(0));
+            let note = note.optional()?;
+            note.map(|note| keep_newest(tx, account, note)).transpose()
+        };
+        while gently(|| self.db.write(purge))?.is_some() {}
+        Ok(())
     }
 
     fn remove_unused(&self, account: i64, now: i64) -> Result<(), Fault> {
-        let unused = self.db.write(|tx| {
+        let find = |tx: &Transaction| {
             let mut old = tx.prepare_cached(
                 "SELECT hash FROM objects WHERE account = ?1 AND added < ?2 AND NOT EXISTS
                     (SELECT 1 FROM revision_objects AS r
                      WHERE r.account = objects.account AND r.hash = objects.hash)",
             )?;
             let old = old.query_map([account, now - UNUSED], |r| Ok(Hash(r.get(0)?)))?;
-            release(tx, account, old.collect::<Result<Vec<_>, _>>()?, now)
-        })?;
-        self.remove_objects(account, &unused)
+            Ok(old.collect::<Result<Vec<_>, _>>()?)
+        };
+        for some in gently(|| self.db.read(find))?.chunks(STEP) {
+            gently(|| {
+                let some = some.iter().copied();
+                let unused = self.db.write(|tx| release(tx, account, some, now))?;
+                self.remove_objects(account, &unused)
+            })?;
+        }
+        Ok(())
     }
 
     /// What `upkeep` would do some day, at once. Returns the objects for `remove_objects`.
@@ -271,6 +314,14 @@ impl Cloud {
         }
         Ok(())
     }
+}
+
+/// Does one step, and then lets others use the database for as long.
+fn gently<T>(step: impl FnOnce() -> T) -> T {
+    let begin = Instant::now();
+    let done = step();
+    std::thread::sleep(begin.elapsed());
+    done
 }
 
 /// What an account takes. A push adds to it, but the revisions that go are only counted here.

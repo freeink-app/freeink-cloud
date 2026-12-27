@@ -14,7 +14,7 @@ mod writer;
 use common::disk::Disk;
 use common::library::{Note, Program, Shared};
 use common::{Folder, Random, Server, config};
-use freeink_cloud::{backup, now};
+use freeink_cloud::{backup, now, repair};
 use freeink_sync::Error;
 use freeink_sync::api::{Api, Http, Request, Secret};
 use freeink_sync::client::{Client, Library, Report};
@@ -416,10 +416,8 @@ fn run(plan: Plan) {
         let missing: Vec<String> = all.filter(|s| !known(s)).collect();
         assert!(missing.is_empty(), "seed {seed}: lost {missing:?}");
     });
-    assert_eq!(
-        backup::check(&world.server.borrow().cloud.config).unwrap(),
-        0
-    );
+    let config = world.server.borrow().cloud.config.clone();
+    assert_eq!(repair::check(&config, None).unwrap(), []);
     world.each(|device| {
         let state = device.library.0.borrow();
         state.disk.iter().for_each(Disk::turn_off);

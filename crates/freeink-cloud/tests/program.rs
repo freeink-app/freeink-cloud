@@ -14,6 +14,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
 use uuid::Uuid;
 
 /// The environment of one server.
@@ -29,11 +30,14 @@ struct Running {
 
 impl Place {
     fn new() -> Self {
-        // Free now, and probably still when the server starts.
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+        // Not one that the system gives to clients: those take it while the server is down.
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        let first = 10_000 + (std::process::id() % 20_000) as u16;
+        let mut ports = std::iter::from_fn(|| Some(first + NEXT.fetch_add(1, Ordering::SeqCst)));
+        let is_free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
         let place = Self {
             folder: Folder::new(),
-            port: port.unwrap().port(),
+            port: ports.find(is_free).unwrap(),
         };
         std::fs::create_dir_all(&place.folder.0).unwrap();
         place
@@ -281,4 +285,48 @@ fn a_server_is_killed_backed_up_and_restored() {
         .unwrap()
         .count();
     assert_eq!(left, 0);
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let from = entry.unwrap().path();
+        let to = to.join(from.file_name().unwrap());
+        match from.is_dir() {
+            true => copy(&from, &to),
+            false => drop(std::fs::copy(&from, &to).unwrap()),
+        }
+    }
+}
+
+/// Somebody put back a snapshot of the disk, and it even lacks some files.
+#[test]
+fn a_data_folder_that_is_an_old_copy_is_repaired() {
+    let place = Place::new();
+    let mut server = place.start("data");
+    let invite = place.done("data", &["invite"]);
+    let mut api = place.api();
+    let new = api.register("ann", "geheim 1", Some(invite), "laptop");
+    let key = new.unwrap().0.key;
+    let mut library = Shared::default();
+    write_note(&library, "Before", "1");
+    assert_eq!(sync(&mut library, &mut api, &key), Ok(None));
+    server.kill();
+    copy(&place.folder.0.join("data"), &place.folder.0.join("old"));
+    let mut server = place.start("data");
+    write_note(&library, "After", "2");
+    assert_eq!(sync(&mut library, &mut api, &key), Ok(None));
+    server.kill();
+    std::fs::remove_dir_all(place.folder.0.join("old/objects/1")).unwrap();
+
+    let failed = place.run("old", &["check"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(place.done("old", &["repair"]).contains(" objects are lost"));
+    assert_eq!(place.done("old", &["check"]), "Everything is there.");
+    let _running = place.start("old");
+    assert_eq!(sync(&mut library, &mut api, &key), Ok(None));
+    let (mut other, mut api) = (Shared::default(), place.api());
+    let access = api.sign_in("ann", "geheim 1", "phone").unwrap();
+    assert_eq!(sync(&mut other, &mut api, &access.key), Ok(None));
+    assert_eq!(titles(&other), ["After", "Before"]);
 }

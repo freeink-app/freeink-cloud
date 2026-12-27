@@ -11,6 +11,7 @@ use freeink_cloud::{Cloud, http};
 use freeink_sync::wire::*;
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -162,4 +163,31 @@ fn an_account_has_only_so_many_requests_at_once() {
     }
     refused(ann.api.account(), Problem::TooManyRequests);
     bob.write(Uuid::from_u128(1), MANIFEST, "goes on");
+}
+
+#[test]
+fn a_busy_account_does_not_hold_up_the_others() {
+    let folder = Folder::new();
+    let server = Server::new(&folder); // only four threads may work at the disk
+    let (ann, mut bob) = (User::new(&server, "ann"), User::new(&server, "bob"));
+    let many: Vec<Uuid> = (0..MAX_OBJECTS as u128).map(Uuid::from_u128).collect();
+    let many = json(&many);
+    let done = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..30 {
+            scope.spawn(|| {
+                let token = ann.api.token.as_deref();
+                let ask = server.send("POST", "/v1/revisions/unknown", token, many.clone());
+                assert_eq!(ask.0, 200);
+                done.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        while done.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        let before = done.load(Ordering::SeqCst);
+        bob.api.account().unwrap();
+        let meanwhile = done.load(Ordering::SeqCst) - before;
+        assert!(meanwhile < 6, "Bob had to wait for {meanwhile} of Ann");
+    });
 }

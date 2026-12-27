@@ -4,7 +4,7 @@ mod common;
 
 use common::user::{DAY, User, space};
 use common::{Folder, Server, config};
-use freeink_cloud::{backup, now};
+use freeink_cloud::{backup, now, repair};
 use freeink_sync::wire::*;
 use uuid::Uuid;
 
@@ -38,7 +38,7 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
         backup::restore(&config("second"), &to, None).is_err(),
         "it is not empty"
     );
-    assert_eq!(backup::check(&config("second")).unwrap(), 0);
+    assert_eq!(repair::check(&config("second"), None).unwrap(), []);
     let restored = Server::with(config("second"));
     let access = |tx: &rusqlite::Transaction| -> Result<(), freeink_cloud::Fault> {
         let none: i64 = tx.query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))?;
@@ -166,6 +166,7 @@ fn a_damaged_object_does_not_stop_a_backup() {
     let done = backup::backup(&config, config.backup_to.as_ref().unwrap()).unwrap();
     assert_eq!((done.new, done.bad), (2, 0));
     assert!(has("damaged") && has("missing"));
+    assert_eq!(repair::check(&config, None).unwrap(), []); // or the server itself within a week
     assert_eq!(health(), 200);
 }
 
@@ -189,4 +190,59 @@ fn a_backup_that_fails_is_tried_again_after_an_hour() {
     assert_eq!(copies(), 1);
     server.cloud.take_care(begin + 3 * 60 * 60).unwrap();
     assert_eq!(copies(), 1, "the next one is due in a day");
+}
+
+#[test]
+fn damaged_objects_are_found_within_a_week_and_come_back_from_the_backup() {
+    let folder = Folder::new();
+    let mut config = config(&folder.0.join("data"));
+    let to = folder.0.join("backup");
+    config.backup_to = Some(to.to_string_lossy().into());
+    let server = Server::with(config.clone());
+    let mut ann = User::new(&server, "ann");
+    let all: Vec<String> = (0..20).map(|n| format!("page {n}")).collect();
+    for content in &all {
+        ann.write(Uuid::new_v4(), MANIFEST, content);
+    }
+    let name = |content: &str| freeink_cloud::objects::name(1, &Hash::of(content.as_bytes()));
+    let read = |content: &String| {
+        std::fs::read_to_string(folder.0.join("data/objects").join(name(content)))
+    };
+    server.cloud.take_care(now()).unwrap();
+    assert_eq!(
+        repair::check_backup(&config, &to.to_string_lossy()).unwrap(),
+        0
+    );
+    for content in &all {
+        std::fs::write(folder.0.join("data/objects").join(name(content)), "?").unwrap();
+    }
+    std::fs::write(to.join("objects").join(name(&all[7])), "?").unwrap();
+    assert_eq!(
+        repair::check_backup(&config, &to.to_string_lossy()).unwrap(),
+        1
+    );
+    for day in 1..=7 {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        server.cloud.take_care(now() + day * DAY).unwrap();
+    }
+    let bad: Vec<_> = all.iter().filter(|c| read(c).unwrap() != **c).collect();
+    assert_eq!(bad, [&all[7]]);
+    assert_eq!(server.send("GET", "/health/backup", None, "").0, 503);
+    assert_eq!(repair::check(&config, None).unwrap().len(), 1);
+    let token = ann.api.token.take();
+    drop(server);
+
+    // The devices learn that the server lacks it, because the digest is that of the others.
+    assert_eq!(repair::repair(&config).unwrap(), 1);
+    let server = Server::with(config);
+    let mut api = server.api();
+    api.token = token;
+    let changes = api.changes(0).unwrap();
+    let mut digest = Digest::default();
+    changes.parts.iter().for_each(|p| digest.flip(p.rev));
+    assert_eq!((changes.parts.len(), changes.digest), (19, digest));
+    assert_ne!(
+        server.send("GET", "/health/backup", None, "").1,
+        b"objects are missing or damaged"
+    );
 }

@@ -8,6 +8,7 @@ pub mod http;
 pub mod limits;
 pub mod news;
 pub mod objects;
+pub mod repair;
 pub mod sync;
 pub mod upkeep;
 
