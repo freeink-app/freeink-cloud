@@ -291,10 +291,41 @@ Assumptions: 200 MB per user with history, 30 page versions a day, two devices. 
 - 100 users: 20 GB, about €7–10 a month.
 - 1,000 users: 200 GB, about €15–25.
 - 10,000 users: 2 TB and 9 million uploads a month, about €100–130.
-- **Word notes are the exception.** A `.docx` is sent as a whole after every change, and nothing of it can be shared with the last version. A file of 10 MB that is saved every 10 minutes fills 2 GB in about 200 saves, or four working days. The usual retention does not help enough: 48 versions of the last day, 40 hourly and 60 daily ones are 1.5 GB for this one file.
+- **Word notes are the exception.** A `.docx` is sent as a whole after every change, also the parts that are the same as in the last version. A file of 10 MB that is saved every 10 minutes fills 2 GB in about 200 saves, or four working days. The usual retention does not help enough: 48 versions of the last day, 40 hourly and 60 daily ones are 1.5 GB for this one file.
 - So the app sends a Word file when it is closed, and at most once an hour while it is open. And of files above 1 MB, only 14 daily versions stay after the first day. With 10 versions a day, this file then needs about 0.25 GB. Smaller files are no problem: 200 versions of 1 MB are 0.2 GB.
 - If all 10,000 filled a 2 GB quota, it would be about €450. The quota decides the cost.
 - Prices: [R2](https://developers.cloudflare.com/r2/pricing/index.md) and [B2](https://www.backblaze.com/cloud-storage/pricing) from their own pages. For [Hetzner](https://costgoat.com/pricing/hetzner), sources disagree after two increases in 2026, so check before ordering.
+
+How others save a document (read in December 2026, on the pages of the makers or in their source code):
+
+| | A small change | The whole file | A version to go back to |
+|---|---|---|---|
+| Google Docs | [added to a list of changes](https://drive.googleblog.com/2010/09/whats-different-about-new-google-docs_22.html), sent at once (described in 2010) | How often it writes a `.docx` is [not published](https://support.google.com/drive/answer/9276408?hl=en) | Merged later. Other files: [30 days or 100 versions](https://support.google.com/drive/answer/2409045?hl=en) |
+| Word, file in OneDrive | [every few seconds](https://support.microsoft.com/en-us/office/collab-files/what-is-autosave), and [not the whole file](https://techcommunity.microsoft.com/discussions/onedriveforbusiness/learn-how-onedrive-sync-works-with-office-2016/41435) (described in 2017) | | about every 10 min |
+| Word, file on the computer | | A recovery copy [every 10 min](https://support.microsoft.com/office/recover-files-in-office-for-mac-6c6425b1-6559-4bbf-8f80-4f038402ff02) (page for the Mac). The file itself only when the user saves | |
+| LibreOffice | | A recovery copy [every 10 min](https://raw.githubusercontent.com/LibreOffice/core/master/officecfg/registry/schema/org/openoffice/Office/Recovery.xcs), once nobody typed for 10 s | |
+| ONLYOFFICE | [after 1 to 2 s](https://raw.githubusercontent.com/ONLYOFFICE/sdkjs/master/common/apiBase.js) | [5 s after the last person closed it](https://api.onlyoffice.com/docs/docs-api/get-started/how-it-works/saving-file/) | |
+| Collabora | | [30 s after the last change, at most 5 min](https://sdk.collaboraonline.com/docs/installation/Configuration.html). Every 30 s since it saves in the background | |
+| Figma | [every 0.5 s](https://www.figma.com/blog/making-multiplayer-more-reliable/) | every 30 to 60 s, on the server | |
+| Xournal++ | | A copy [every 3 min](https://raw.githubusercontent.com/xournalpp/xournalpp/master/src/core/control/settings/Settings.cpp). Large files [freeze it](https://github.com/xournalpp/xournalpp/issues/2675) | |
+| FreeInk 1.18 | | 5 s after the last change, at most 60 s. The user's own file only with Ctrl + S | Cloud: when it is closed, or after an hour |
+
+- All of them save something without being asked. They keep three things apart: work that must survive a crash, the file itself, and versions. FreeInk does, too.
+- What differs is the price of a save. FreeInk writes the whole file, on the thread that draws the window.
+
+Measured with FreeInk 1.18.0 on this Mac (release build, made-up files, pictures of noise, median of 9):
+
+| | One save stops the window for | New in the file after one more change |
+|---|---|---|
+| 5 pages of text, 9 KB | 8 ms | 8 KB |
+| 91 pages of text, 0.13 MB | 76 ms | 132 KB |
+| 31 pages with 20 pictures, 10 MB | 105 ms | 36 KB (0.4 %) |
+| 61 pages with 40 pictures, 30 MB | 271 ms | 70 KB (0.2 %) |
+
+Three steps follow. None is decided:
+1. **The app waits longer when a save is slow.** If the last one took more than 50 ms: 30 s after the last change, at most 5 min. Closing, another note, another window and a crash of the app itself save at once as before, so only a power cut or a killed program can cost these minutes.
+2. **Send only the parts of a `.docx` that changed.** A `.docx` is a ZIP, and pictures stay the same bytes in it. Microsoft [cuts these files at the same places](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-fsshttpd/1cb2efd5-db6f-40fe-aae6-6957666c4e42). 200 versions of the 10 MB file would need about 17 MB instead of 2 GB, and large files could have the normal history again. It changes the protocol, and FreeInk 1.17 and 1.18 could not read such notes. The server would learn which parts stay the same, and their sizes. To check first: files that Word itself saved.
+3. **A journal of small changes in the app**, as Google Docs and Figma have. A letter is 20 bytes, a pen line 445. 200 edits of text, replayed over the first file, gave the same file in all six tests. But ink is only partly in that journal, an older FreeInk would ignore it, and a file that is read again may get other ids. Only if losing minutes in a power cut turns out to be a problem.
 
 Upgrades:
 - Every version is an image at `ghcr.io/freeink-app/freeink-cloud`, for `amd64` and `arm64`. CI starts it, backs it up and restores it before it is published. Building takes a process of 570 MB, too much for the small server below.
