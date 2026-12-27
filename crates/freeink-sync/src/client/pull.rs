@@ -4,7 +4,7 @@ use super::{
     Change, Client, Known, Library, LocalNote, Position, Record, Report, TRIES, is, page_ids,
 };
 use crate::api::Http;
-use crate::content::{Common, Part, give_ids, pdf_of, picture_ids, put_pictures, shown};
+use crate::content::{Common, Part, give_ids, picture_ids, put_pictures, shown};
 use crate::files::FileRef;
 use crate::wire::{Changes, Digest, Hash, MANIFEST, Problem, Revision};
 use crate::{Error, merge};
@@ -107,7 +107,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                         change
                             .digest
                             .flip(head.map(|head| head.rev).unwrap_or_default());
-                        content.map(|c| Common::new(c.doc, self.reader))
+                        content.map(|c| Common::new(c.doc, self.reader).to_text())
                     }
                 };
                 change.synced.push((*part, before));
@@ -239,13 +239,15 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 };
                 let full = self.full(note, page)?.unwrap_or_default();
                 let now = shown(&full, self.reader).ok_or(Error::Damaged("a page"))?;
-                change.local.push((page, now));
+                change.local.push((page, now.to_string()));
                 let before = Common::new(before.doc, self.reader);
-                change.synced.push((page, Some(before)));
+                change.synced.push((page, Some(before.to_text())));
             }
             if !change.local.is_empty() {
                 let manifest = self.library.doc(note, MANIFEST)?;
-                change.local.extend(manifest.map(|m| (MANIFEST, m)));
+                change
+                    .local
+                    .extend(manifest.map(|m| (MANIFEST, m.to_string())));
             }
             change.modified = local.as_ref().map_or(0, |l| l.modified);
             change.record = Some(record);
@@ -403,9 +405,9 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                     let id = Uuid::new_v4();
                     added.push((*page, id));
                     let known = shown(&extra, self.reader).ok_or(Error::TooNew)?;
-                    change.local.push((id, known));
+                    change.show(id, &known);
                     let extra = Common::new(extra, self.reader);
-                    change.synced.push((id, Some(extra)));
+                    change.synced.push((id, Some(extra.to_text())));
                 }
                 result = merged.doc;
             }
@@ -413,9 +415,9 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 change.unmark.push(*page);
             }
             let result = shown(&result, self.reader).ok_or(Error::TooNew)?;
-            change.local.push((*page, result));
+            change.show(*page, &result);
             let theirs = Common::new(theirs, self.reader);
-            change.synced.push((*page, Some(theirs)));
+            change.synced.push((*page, Some(theirs.to_text())));
         }
         for (after, new) in added {
             let place = pages.iter().position(|p| *p == after);
@@ -433,11 +435,10 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             _ => change.mark.push(MANIFEST),
         }
 
-        change.local.push((MANIFEST, doc));
+        change.show(MANIFEST, &doc);
         self.fetch_files(note, note, &refs, &mut change)?;
-        change
-            .synced
-            .push((MANIFEST, remote.map(|doc| Common { doc, read: None })));
+        let remote = remote.map(|doc| Common { doc, read: None }.to_text());
+        change.synced.push((MANIFEST, remote));
         change.record = Some(record);
         Ok((change, conflict))
     }
@@ -451,13 +452,8 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         refs: &BTreeMap<String, FileRef>,
         change: &mut Change,
     ) -> Result<(), Error> {
-        let docs = change.local.iter();
-        let named = docs.filter_map(|(part, doc)| match *part {
-            MANIFEST => doc.get("word")?.as_str(),
-            _ => pdf_of(doc),
-        });
-        let files: BTreeSet<String> = named.map(String::from).collect();
-        for file in files {
+        let named: BTreeSet<String> = change.files.drain(..).collect();
+        for file in named {
             if self.library.file_size(note, &file)?.is_none() {
                 let known = self.library.file_ref(&file)?;
                 let from = refs.get(&file).cloned().or(known);

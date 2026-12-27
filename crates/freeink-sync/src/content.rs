@@ -228,15 +228,23 @@ pub fn shown(page: &Value, reader: &dyn Reader) -> Option<Value> {
 
 /// A part that both sides have.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Common {
-    pub doc: Value,
+pub struct Common<T = Value> {
+    pub doc: T,
     /// What the program made of it, if that is less. A newer one may read more, so this must stay
     /// with what the program saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub read: Option<Value>,
+    pub read: Option<T>,
 }
 
 impl Common {
+    /// As JSON, which takes much less memory.
+    pub fn to_text(&self) -> Common<String> {
+        Common {
+            doc: self.doc.to_string(),
+            read: self.read.as_ref().map(Value::to_string),
+        }
+    }
+
     pub fn new(doc: Value, reader: &dyn Reader) -> Self {
         let read = read(&doc, reader).filter(|read| is_less(read, &doc));
         Self { doc, read }

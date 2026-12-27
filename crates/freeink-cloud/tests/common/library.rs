@@ -15,6 +15,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use uuid::Uuid;
 
+fn parse(json: &str) -> Value {
+    serde_json::from_str(json).unwrap()
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Note {
     pub version: u64,
@@ -143,6 +147,7 @@ impl State {
             let note = self.notes.entry(id).or_default();
             note.modified = change.modified;
             for (part, doc) in change.local {
+                let doc = parse(&doc);
                 match part {
                     MANIFEST => note.manifest = doc,
                     part => _ = note.pages.insert(part, doc),
@@ -163,7 +168,10 @@ impl State {
         }
         for (part, doc) in change.synced {
             match doc {
-                Some(doc) => _ = self.synced.insert((id, part), doc),
+                Some(Common { doc, read }) => {
+                    let (doc, read) = (parse(&doc), read.as_deref().map(parse));
+                    self.synced.insert((id, part), Common { doc, read });
+                }
                 None => _ = self.synced.remove(&(id, part)),
             }
         }

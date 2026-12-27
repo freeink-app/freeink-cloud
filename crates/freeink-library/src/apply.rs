@@ -124,7 +124,12 @@ fn never_common(conn: &Connection, note: &str, page: Uuid) -> Outcome<()> {
     Ok(())
 }
 
-fn set_common(conn: &Connection, note: &str, part: Uuid, common: Option<&Common>) -> Outcome<()> {
+fn set_common(
+    conn: &Connection,
+    note: &str,
+    part: Uuid,
+    common: Option<&Common<String>>,
+) -> Outcome<()> {
     conn.prepare_cached("DELETE FROM cloud_synced WHERE note = ?1 AND part = ?2")?
         .execute([note, &name(part)])?;
     let Some(common) = common else {
@@ -134,18 +139,18 @@ fn set_common(conn: &Connection, note: &str, part: Uuid, common: Option<&Common>
     if part != MANIFEST && common.read.is_none() && !is_marked()? {
         let here = page_text(conn, note, part)?;
         let here = here.map(|text| read_page(&text)).transpose()?;
-        if here.is_some_and(|here| same(&here, &common.doc)) {
+        let there = serde_json::from_str(&common.doc)?;
+        if here.is_some_and(|here| same(&here, &there)) {
             return Ok(()); // no need to have it twice
         }
     }
     let json = match part {
-        MANIFEST => common.doc.to_string(),
+        MANIFEST => common.doc.clone(),
         page => text_of(page, &common.doc)?,
     };
-    let read = common.read.as_ref().map(Value::to_string);
     let sql = "INSERT INTO cloud_synced (note, part, json, read) VALUES (?1, ?2, ?3, ?4)";
     conn.prepare_cached(sql)?
-        .execute(params![note, name(part), json, read])?;
+        .execute(params![note, name(part), json, common.read])?;
     Ok(())
 }
 
@@ -198,12 +203,13 @@ fn unstage(conn: &Connection, note: &str, file: &str) -> Outcome<()> {
 fn write_note(
     conn: &Connection,
     note: &str,
-    parts: &[(Uuid, Value)],
+    parts: &[(Uuid, String)],
     modified: i64,
 ) -> Outcome<()> {
     let find = parts.iter().find(|(part, _)| *part == MANIFEST);
     let (_, manifest) = find.ok_or(Error::Damaged("a change without a manifest"))?;
-    let mut new: HashMap<Uuid, &Value> = parts.iter().map(|(part, doc)| (*part, doc)).collect();
+    let manifest: Value = serde_json::from_str(manifest)?;
+    let mut new: HashMap<Uuid, &String> = parts.iter().map(|(part, doc)| (*part, doc)).collect();
     new.remove(&MANIFEST);
 
     let row = "SELECT json FROM notes WHERE id = ?1";

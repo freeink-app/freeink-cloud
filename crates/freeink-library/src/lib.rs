@@ -143,8 +143,7 @@ fn page_text(conn: &Connection, note: &str, page: Uuid) -> Outcome<Option<String
 }
 
 /// The text of a page as the app writes it: `id_of` needs the id in front.
-fn text_of(page: Uuid, doc: &Value) -> Outcome<String> {
-    let text = serde_json::to_string(doc)?;
+fn text_of(page: Uuid, text: &str) -> Outcome<String> {
     Ok(match text.strip_prefix('{') {
         Some("}") => format!(r#"{{"id":"{page}"}}"#),
         Some(fields) => format!(r#"{{"id":"{page}",{fields}"#),
@@ -277,7 +276,13 @@ impl Notebook {
                 let sql = "UPDATE pages SET json = ?3
                     WHERE note_id = ?1 AND n = ?2 AND json = ?4";
                 let mut stmt = conn.prepare_cached(sql)?;
-                if stmt.execute(params![note, n as i64, text_of(id, &doc)?, text])? == 0 {
+                if stmt.execute(params![
+                    note,
+                    n as i64,
+                    text_of(id, &doc.to_string())?,
+                    text
+                ])? == 0
+                {
                     return Err(Error::Library("The note was saved".into()).into());
                 }
                 mark(conn, note, id, false)
