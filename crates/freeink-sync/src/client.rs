@@ -9,7 +9,7 @@ mod push;
 
 use crate::Error;
 use crate::api::{Api, Http};
-use crate::content::{Common, Reader};
+use crate::content::{Common, Reader, pdf_of};
 use crate::crypto::Key;
 use crate::files::FileRef;
 use crate::wire::{Digest, MANIFEST, Problem};
@@ -101,15 +101,28 @@ pub struct Change {
     pub keep_copy: bool,
     /// Delete the note of the program. Its record stays.
     pub delete: bool,
-    /// Pages and manifest for the program. Pages that the new manifest does not name are deleted.
-    pub local: Vec<(Uuid, Value)>,
+    /// Pages and manifest for the program, as JSON: a whole note is here, and parsed ink takes 20
+    /// times the memory. Pages that the new manifest does not name are deleted.
+    pub local: Vec<(Uuid, String)>,
     /// What to return from `Library::synced`.
-    pub synced: Vec<(Uuid, Option<Common>)>,
+    pub synced: Vec<(Uuid, Option<Common<String>>)>,
     pub modified: i64,
     pub mark: Vec<Uuid>,
     pub unmark: Vec<Uuid>,
     /// Files from `Library::stage` that the note needs now.
     pub files: Vec<String>,
+}
+
+impl Change {
+    /// `fetch_files` then gets the file that the part names.
+    fn show(&mut self, part: Uuid, doc: &Value) {
+        let file = match part {
+            MANIFEST => doc.get("word").and_then(Value::as_str),
+            _ => pdf_of(doc),
+        };
+        self.files.extend(file.map(String::from));
+        self.local.push((part, doc.to_string()));
+    }
 }
 
 /// The notes of the program. An error ends `sync`, and nothing is lost.
@@ -236,13 +249,11 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         mut change: Change,
     ) -> Result<bool, Error> {
         if let Some(record) = &mut change.record {
-            let pending = record.pending.iter().flat_map(|pending| &pending.parts);
-            let pending = pending.filter_map(|s| s.content.as_ref());
-            let synced = change
-                .synced
-                .iter()
-                .filter_map(|(_, common)| common.as_ref());
-            if synced.chain(pending).any(|common| common.read.is_some()) {
+            let mut pending = record.pending.iter().flat_map(|pending| &pending.parts);
+            let mut synced = change.synced.iter();
+            if pending.any(|s| s.content.as_ref().is_some_and(|c| c.read.is_some()))
+                || synced.any(|(_, common)| common.as_ref().is_some_and(|c| c.read.is_some()))
+            {
                 record.partly_read_by.get_or_insert(self.program.into());
             }
         }

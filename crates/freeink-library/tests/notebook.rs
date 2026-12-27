@@ -136,7 +136,7 @@ fn pages_without_a_good_id_get_one() {
                 let doc = library.doc(NOTE, part).unwrap().unwrap();
                 (
                     part,
-                    Some(freeink_sync::content::Common { doc, read: None }),
+                    Some(freeink_sync::content::Common { doc, read: None }.to_text()),
                 )
             })
             .into(),

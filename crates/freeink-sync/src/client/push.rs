@@ -178,7 +178,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                         change.digest.flip(old.rev);
                     }
                     change.digest.flip(s.rev);
-                    change.synced.push((s.part, s.content));
+                    change.synced.push((s.part, s.content.map(|c| c.to_text())));
                 }
                 change.record = Some(record);
                 self.apply(note, None, change)?;

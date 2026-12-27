@@ -218,10 +218,10 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             let part = self.open_page(revision)?;
             files.extend(part.files);
             let page = shown(&part.doc, self.reader).ok_or(Error::TooNew)?;
-            change.local.push((revision.part, page));
+            change.show(revision.part, &page);
             let all = Common::new(part.doc, self.reader);
             if all.read.is_some() {
-                change.synced.push((revision.part, Some(all)));
+                change.synced.push((revision.part, Some(all.to_text())));
             }
         }
         let pages: Vec<Uuid> = old.pages.iter().map(|r| r.part).collect();
@@ -229,8 +229,8 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         doc["title"] = title.into();
         set_page_ids(&mut doc, &pages);
         change.mark = pages.into_iter().chain([MANIFEST]).collect();
-        change.local.push((MANIFEST, doc.clone()));
-        let all = Common { doc, read: None };
+        change.show(MANIFEST, &doc);
+        let all = Common { doc, read: None }.to_text();
         change.synced.push((MANIFEST, Some(all)));
 
         let new = Uuid::new_v4();
