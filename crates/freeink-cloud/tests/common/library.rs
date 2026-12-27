@@ -1,10 +1,10 @@
 //! What the library of FreeInk does, in memory: every method of `Library` is one transaction.
 //! With a `Disk` it also compares all answers with those of the real one.
 
-use super::disk::{Disk, files_of};
+use super::disk::Disk;
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, LocalNote, Position, Record};
-use freeink_sync::content::{Common, Reader};
+use freeink_sync::content::{Common, Reader, pdf_of};
 use freeink_sync::crypto::Key;
 use freeink_sync::files::FileRef;
 use freeink_sync::merge::same;
@@ -195,6 +195,13 @@ pub fn page_ids(manifest: &Value) -> Vec<Uuid> {
     pages
         .map(|p| p.as_str().unwrap().parse().unwrap())
         .collect()
+}
+
+/// The files that a note shows.
+pub fn files_of(note: &Note) -> impl Iterator<Item = &str> {
+    let word = note.manifest["word"].as_str();
+    word.into_iter()
+        .chain(note.pages.values().filter_map(pdf_of))
 }
 
 /// The user goes on writing while the client works, so both have it.

@@ -337,17 +337,24 @@ pub fn manifests(
     changed_here: impl Fn(&str) -> bool,
     changed_there: impl Fn(&str) -> bool,
 ) -> Merged {
-    let (mut doc, lost) = fields(base, local, remote, &["pages"]);
-    if base.is_none() && doc.get("word").is_none_or(Value::is_null) {
-        // Without a common version, nobody can say that the other side took the file away.
-        doc.extend(local.get("word").map(|word| ("word".into(), word.clone())));
+    let mut remote = remote.clone();
+    let mut local = local.clone();
+    if base.is_none() {
+        // Nobody can say that the other side took the file away.
+        let word = |v: &Value| v.get("word").filter(|word| !word.is_null()).cloned();
+        match (word(&local), word(&remote)) {
+            (Some(word), None) => remote["word"] = word,
+            (None, Some(word)) => local["word"] = word,
+            _ => {}
+        }
     }
+    let (mut doc, lost) = fields(base, &local, &remote, &["pages"]);
     let list = |v: Option<&Value>| -> Vec<String> {
         let pages = v.and_then(|v| v.get("pages")?.as_array());
         let pages = pages.into_iter().flatten().filter_map(Value::as_str);
         pages.map(String::from).collect()
     };
-    let [b, l, r] = [list(base), list(Some(local)), list(Some(remote))];
+    let [b, l, r] = [list(base), list(Some(&local)), list(Some(&remote))];
     let set = |list: &[String]| list.iter().cloned().collect::<HashSet<_>>();
     let [bs, ls, rs] = [set(&b), set(&l), set(&r)];
     let mut pages = order(&b, &l, &r, |p| match (ls.contains(p), rs.contains(p)) {

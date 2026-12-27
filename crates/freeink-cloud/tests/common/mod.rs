@@ -13,8 +13,10 @@ use freeink_sync::api::{Api, Http, Request};
 use freeink_sync::wire::Registration;
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tower::ServiceExt;
 
@@ -126,6 +128,18 @@ impl Server {
             .runtime
             .block_on(async { answer.await.unwrap().into_body().collect().await });
         String::from_utf8(body.unwrap().to_bytes().to_vec()).unwrap()
+    }
+
+    /// For programs outside of the test, with `more` pages beside the server's own.
+    pub fn listen(&self, more: Router) -> SocketAddr {
+        let listener = self.runtime.block_on(TcpListener::bind("127.0.0.1:0"));
+        let listener = listener.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = self.app.clone().merge(more);
+        let app = app.into_make_service_with_connect_info::<SocketAddr>();
+        self.runtime
+            .spawn(async move { axum::serve(listener, app).await });
+        address
     }
 
     pub fn api(&self) -> Api<&Self> {

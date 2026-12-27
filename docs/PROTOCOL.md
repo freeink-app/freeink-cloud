@@ -1,6 +1,10 @@
 # The FreeInk Cloud protocol, version 1
 
-For everybody who writes a client or a server. [DESIGN.md](DESIGN.md) says why it is this way. The types are in `crates/freeink-sync/src/wire.rs`, and `crates/freeink-sync/tests/vectors.json` has examples to test your code with. Rust programs can use the crate `freeink-sync` (MIT), which does everything in this document but the network and the local library.
+For everybody who writes a client or a server. [DESIGN.md](DESIGN.md) says why it is this way. Rust programs can use the crate `freeink-sync` (MIT), which does everything in this document but the network and the local library. It also runs in browsers, on iOS and on Android.
+
+`crates/freeink-sync/tests/vectors.json` has an example of every message, key, hash and merge below, to test your code with.
+
+**Version 1 is frozen.** What may still be added to it, and what needs a version 2, is under "Versions".
 
 The server stores encrypted objects and puts changes in an order. It cannot read notes, and it never merges. That is the work of the clients.
 
@@ -16,7 +20,7 @@ The server stores encrypted objects and puts changes in an order. It cannot read
 
 ## Requests
 
-Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with dashes. Times are seconds since 1970, by the clock of the server. Ignore fields that you do not know. Send `Authorization: Bearer <token>` with every request that needs a session.
+Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with dashes. Times are seconds since 1970, by the clock of the server. All whole numbers are below 2^53, so JavaScript can read them. Ignore fields that you do not know. A field with `?` may be missing or `null`, and in a body `files`, `copy` and `end_other_sessions` may be missing, too. Send `Authorization: Bearer <token>` with every request that needs a session.
 
 | Request | Session | Body → answer |
 |---|---|---|
@@ -40,11 +44,32 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 
 - `Kdf` is `{salt, memory_kib, passes}`, `Lock` is `{auth, key}`, and `Proof` is `{"password": auth}` or `{"recovery": auth}`. See "Keys".
 - `Revision` is `{note, part, rev, seq, at, device, body, copy}`. `body` lists the objects of its content. **An empty `body` means that the part is deleted.**
-- A push has at most 1000 parts and 20,000 objects, a list in another request at most 20,000 entries (`forget`: 1000 notes), and a message at most 4 MiB.
+- `token` and `key` come only once. Keep them where other programs of the device cannot read them. A device that did not ask for 180 days has to sign in again.
+- `DELETE /v1/account` has a body, too.
+- `max_object` is always 8,388,608 in version 1.
+
+### Limits
+
+| | |
+|---|---|
+| A push | 1 to 1000 parts, together at most 20,000 objects. No `rev` twice, and no `part` twice but as `copy`. |
+| Lists of `missing` and `unknown` | 20,000 entries. `forget`: 1000 notes |
+| A message | 2 MiB, and 16 KiB for `accounts`, `kdf` and `sessions` |
+| `user` | 3 to 64 of `a-z A-Z 0-9 . _ - @ +`. Large and small letters are the same. |
+| `device` | Only the first 100 letters count. |
+| `auth`, `key`, `salt` | 32 to 128, 32 to 512 and up to 64 letters |
+| While you send | Not more than 30 s without a byte, and 5 min for a message. An object may take longer. |
+| At once | 40 requests of an account, those that wait among them |
+| How often | An account: 3000 requests, and 50 more every second. Without a session, or with a `proof`: 30 of an address, and 12 more every minute. |
+| Passwords | 10 tries, and 10 more every hour |
+| A part | 512 MiB after unpacking. The app reads no larger one. |
+| `quota` | Counts every object as 4096 bytes at least, and each revision and each object that it names as 160 bytes. |
+
+A server may allow less often or more. Work with `too_many_requests`, and not with these numbers.
 
 ### Problems
 
-Every other status than 2xx comes with `{error, message, objects?}`. `message` is in English and can be shown. If there is no such body, a proxy answered: treat it as no connection.
+Every other status than 2xx comes with `{error, message, objects?}`. `message` is in English and can be shown. If there is no such body, a proxy answered: treat it as no connection. The same for an `error` that you do not know: keep everything, and try again later.
 
 | `error` | Status | What to do |
 |---|---|---|
@@ -59,7 +84,7 @@ Every other status than 2xx comes with `{error, message, objects?}`. `message` i
 | `invalid`, `too_large` | 400, 413 | A mistake in the client. The same request will fail again. |
 | `too_many_requests` | 429 | Wait some minutes. |
 | `update_required` | 426 | This server does not speak your version any more. |
-| `internal` | 500 | Try again later. |
+| `internal` | 500 | Try again later: after 5 s at first, then twice as long each time, up to some minutes. |
 
 After a lost connection you do not know whether a request was done. Every request can be sent again: a push with the same `rev`s gets the same answer, and an object that is there already is accepted.
 
@@ -124,9 +149,94 @@ The content is this JSON, compressed as raw deflate and cut into pieces of 8,388
 - A part with such a file has `format` 2, all others have 1. FreeInk 1.17 and 1.18 know only 1.
 - Before you fetch a piece, look whether the version that is here has it.
 
-**Manifest**: `{"title", "created", "word": "<file id>" or null, "pages": ["<page id>", …]}`.
+### Manifest
 
-**Page**: the page as in a `.freeink` file, but without `id`, which is the part. A PDF page has `pdf.file`, the id of the file. A picture (`src` of an item, `data:<type>;base64,<data>`) of 32 KiB or more becomes a file with the id `picture-<SHA-256 of its bytes>`, and `src` becomes `data:<type>;base64,@picture-<…>`.
+```json
+{"title": "…", "created": 1800000000000, "word": null, "pages": ["<page id>", "…"]}
+```
+
+- `title` has at most 200 letters. `created` is in milliseconds, by the clock of a device.
+- A note has 1 to 2000 pages.
+- With `word`, the id of a file, the note **is that `.docx`**. Its pages are blank and only tell how many there are: do not show them. See "Word files".
+
+### Page
+
+```json
+{"template": "ruled", "items": [], "pdf": {"file": "<file id>", "page": 0, "height": 1056.0, "parts": []}}
+```
+
+The page as in a `.freeink` file, but without `id`, which is the part.
+
+- **Units**: a page is 816 wide and 1056 high (US Letter with 96 units per inch). `x` grows to the right and `y` down, from the upper left corner. All numbers may have a fraction. Things may lie outside of the page, up to 1,000,000 from the corner.
+- **Colors** are `#rrggbb`. Show another value as `#262e3a`.
+- **`template`** is the paper, white but for `dark` (`#243340`). Lines are 1 wide and `#d8e6f7`.
+  - `blank`, `dark`: nothing on it.
+  - `ruled`: lines across, the first at 31.5 and then every 32, and a line down at 72 in `#ffced0`.
+  - `graph`: lines in both directions, from 0.5 and every 32.
+  - `dots`: from 12 and every 24 in both directions, with a radius of 1.15, in `#b8cde5`.
+  - `music`: groups of 5 lines with 12 between them. The first group begins at 19.5, and the next ones every 168.
+- **`pdf`** is only there on a page of an imported PDF, which then takes the place of the paper. See "PDF pages".
+- **`items`** are drawn in this order, the last one on top.
+
+### Items
+
+Every item has a `kind`, an `id` (see "Ids") and may have `erasures`. `=` tells the value of a field that is missing.
+
+**`"kind": "stroke"`**: a line of a pen.
+
+| Field | |
+|---|---|
+| `points` | At least one of `{"x", "y", "p" = 0.5, "tx" = 0, "ty" = 0, "twist" = 0}`. `p` is the pressure from 0 to 1. `tx` and `ty` are the tilt of the pen in degrees from −90 to 90, as `tiltX` and `tiltY` of a browser, and `twist` is from 0 to 360. Leave out those three when they are 0. |
+| `tool` = `pen` | `pen`, `pencil` or `highlighter` |
+| `width` = 3 | 0.1 to 100. A highlighter is 5 times as wide. |
+| `color` = `#262e3a` | |
+| `smoothing` = `natural` | `off`, `natural` or `smooth` |
+| `inkVersion` = 2 | Always write 2. |
+| `cut` = `[0, 0]` | How much of the line an eraser cut away before the first and after the last point. Such an end is straight and not round. |
+
+Round `x` and `y` to 3 digits and `p` to 4. Nobody sees more, and notes get half as large.
+
+**`"kind": "shape"`**: `shape` = `line`, or `arrow` (its head is at `x2`, `y2`), `rect`, `triangle` (its tip in the middle of the side `y`) or `ellipse`. From `x`, `y` to `x2`, `y2`, which may be smaller. `width` = 3, `color` = `#262e3a`. Only the outline, with round ends.
+
+**`"kind": "text"`**: `text` with `\n` between lines, `x` and `y` of the upper left corner, `w` = 500 where lines wrap (1 to 10,000), `size` = 22 (1 to 200, a line is 1.44 times as high), `weight` = 400 or 600, `color` = `#262e3a`. `font` is the name of a font, and is missing for the usual one without serifs. If the device does not have it, show the usual one and keep the name.
+
+**`"kind": "image"`**: `src` is `data:<type>;base64,<data>`, with the type `image/png`, `image/jpeg`, `image/webp` or `image/gif`. It fills the box `x`, `y`, `w`, `h`. `locked` = `false`: if it is `true`, tools do not touch the picture. A picture of 32 KiB or more becomes a file with the id `picture-<SHA-256 of its bytes>`, and `src` becomes `data:<type>;base64,@picture-<…>`. Never load a picture from another address.
+
+**`erasures`**: what was rubbed out of this one item, and not of those below. A list of `{"width" = 20, "points": [{"x", "y"}], "even" = false, "aspect" = 1}`, each a line of a pen without smoothing and with a pressure of 0.5. With `even` it is as wide at the ends as in the middle. With `aspect`, divide `y` of the points by it, draw, and stretch the result by it again.
+
+**How the app draws ink.** Only the points are stored, so another client may draw a simpler line. To look the same:
+
+1. *Smoothing*: a Gaussian over the length of the line, with a sigma of 2 (`natural`) or 3.6 (`smooth`), but not across a corner. Then leave out points that are less than 0.35 or 0.65 beside the line. The pressure gets one with 4 or 6, and with 1.5 when `off`.
+2. *Width* at a point: `width × pressure × tilt`, at least 0.16 and at most 2.2 times `width`.
+   - Pressure below 0.5: `0.22 + 0.78 × (2p)^0.8`, above: `1 + 0.55 × (2p − 1)^0.9`. For the pencil: `0.28 + 0.72 × (2p)^0.85` and `1 + 0.58 × (2p − 1)^0.9`.
+   - Tilt: `1 + 0.28 × t × s`, for the pencil 0.58. `t` is the length of (`tx`, `ty`) divided by 90, at most 1, and `s` the sine of the angle between that direction and the line.
+   - The highlighter always has `5 × width`.
+3. *Curve*: a centripetal Catmull-Rom spline through the points, with round ends.
+4. *Ends* get thinner, but not those of the highlighter: over a tenth of the line at the start (at most 2.2 × `width`, only the pen, down to 0.62), and over 16 % at the end (at most 3.8 × `width`, down to 0.38, the pencil to 0.55). The length includes `cut`.
+5. *Color*: the pen covers, the pencil has an opacity of 0.72, and the highlighter one of 0.28 and multiplies with what is below it (on `dark` paper it only covers). A line does not get darker where it crosses itself.
+
+### PDF pages
+
+`file` is the id of the PDF, `page` counts from 0, and `height` is that of the page when it is 816 wide, from 1 to 8000. Turn it as the PDF says. All pages of an import name the same file. A page may be there twice, and the file may have pages that no page of the note shows.
+
+`parts` is missing or empty if the original is shown as it is. If the user made room between its lines, it is a list that tells what is shown where, all in units of the page:
+
+```json
+{"left": 0.0, "right": 816.0, "top": 400.0, "bottom": 956.0, "at": 500.0, "to": 1056.0, "room": false}
+```
+
+- The rows from `top` to `bottom` of the original, between `left` and `right`, are shown from `at` to `to`. Begin with white paper.
+- If `top` equals `bottom`, that single row is repeated from `at` to `to`. So the lines of a table go on there.
+- `room` marks the room that the user made. Other repeated rows only fill the end of a page.
+- What no longer fits is on a page of its own behind it, with the same `file` and `page`.
+- Items lie on the page as it is shown.
+
+### Word files
+
+- The file is an ordinary `.docx`, and everything is in it: text, pictures and ink. Every change gives a new file, and the file gets a new id (the app takes a random UUID). So the id tells whether two versions are the same.
+- Ink is an object in a paragraph as Word writes it: `w14:contentPart` with an InkML part, inside `mc:AlternateContent` with a picture for programs that know no ink. Word shows and keeps it.
+- The app writes places in thousandths of a centimetre and the pressure from 0 to 32,767. A pencil is a brush with a transparency of 71, and a highlighter one with `rasterOp` `maskPen`. The id `cut_<before>_<after>_<n>` of a trace has the `cut` of a stroke.
+- A client that cannot edit a `.docx` shows it, or offers to open it in another program. It must not change the note but for its title.
 
 ### Keep what you do not know
 
@@ -245,7 +355,40 @@ Whenever something local is not in the result, send the local version as a `copy
 - To bring a version back, send it as a new note with a new id. Then the present one cannot get lost.
 - A deleted note is one whose newest manifest has no `body`. Its history has the last content until it is removed.
 
+## Phones and other small devices
+
+- **One note only**: `GET /v1/notes/{note}` has the newest revision of each part. Fetch the object of the manifest, and then only the pages that are shown. No position is needed for that.
+- **A list of notes without their content**: take `changes` from 0, and fetch only the objects of manifests. Remember the revisions of the pages, and fetch a page when it is opened. The digest needs only the `rev`s, so it still tells whether everything is known. If the server no longer has that revision of a page, a newer one is in `changes`.
+- **Offline**, only what was fetched can be shown. Say which notes are not on the device, and never treat a page that is not here as one that is deleted.
+- **Memory**: an object takes up to 8 MiB twice, encrypted and opened. A large file can go to the disk object by object. Signing in needs 64 MiB for some seconds. If the device cannot give them, the way in is the recovery code, which needs none. Never ask the server for less.
+- **Sleep**: ask for `changes` when the app comes to the front, and again after every push of your own. Use `wait` only in front. The connection may be dead after a sleep, so begin a new request. There are no messages through Apple or Google: they would learn when a user writes.
+- **Stopped in the middle**: that is the same as a lost connection. Write down a push before you send it, and send the same one again.
+
+## Clients in a browser
+
+- The page has to come from the same address as `/v1`, for example from the proxy in front of the server. The server sends no headers for other addresses (CORS), so a browser refuses them.
+- Do the work in a Web Worker. There a request may wait for its answer, and the page stays fast.
+- Whoever serves the page can also serve one that sends the keys away. The encryption cannot protect against that, and the user should know it.
+
 ## Versions
 
-- The path has the version. A server speaks an old version for at least 12 months after the next one appears. After that it answers `update_required`.
-- New fields may appear in every message without a new version. New kinds of items and new fields in pages are no matter of the protocol: see "Keep what you do not know".
+**What version 1 promises**: a client that follows this document today works with every later server that speaks version 1. `GET /v1/server` stays as it is for ever, also when version 1 is gone, and `protocol` tells what the server speaks.
+
+| Change | Where |
+|---|---|
+| A new field in an answer, or in a body where the server can do without it | Version 1. The other side ignores it. |
+| A new request | Version 1. An older server answers `not_found`. |
+| A new `error` | Version 1, but only for something that older clients do not ask for |
+| A higher limit | Version 1 |
+| A new field or kind of item in a page, a new field in a manifest | No matter of the protocol. The server does not see it, and others keep it, see "Keep what you do not know". |
+| A new value of a field of an item, such as another `template` | The same, but older programs cannot show that item or page. They keep it. |
+| Something that an older client would read wrongly in a part | A higher `format`. Write the lowest one that a part can have, so that older clients lose only the parts that need it. |
+| Another encryption | Another first byte of an object, together with a higher `format` |
+| A field, request or value that goes away or changes its meaning, a new value of `registration`, a lower limit, another rule for `seq`, `era` or `digest`, another way to merge that gives another result for the same three versions | Version 2 |
+
+**When there is a version 2:**
+
+- The server speaks both for at least 12 months, under `/v1` and `/v2`, on the same notes. After that `/v1` answers `update_required` to everything but `/v1/server`.
+- A client takes the newest version that both speak. If there is none, it tells the user which of the two is too old, and goes on without the cloud.
+- What an old client pushes must be complete for a new one, and the other way around. If that is impossible for a note, it is a matter of `format`: the old client leaves this note alone.
+- Released vectors never change. New ones come beside them.

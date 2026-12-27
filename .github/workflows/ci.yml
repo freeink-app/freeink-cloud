@@ -47,6 +47,21 @@ jobs:
       # With backups that are restored, a server that is killed, and S3.
       - run: cargo test --locked
 
+  # What a web or phone app would be built with. There is none yet.
+  other-systems:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARGETS: wasm32-unknown-unknown,aarch64-apple-ios,aarch64-linux-android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGETS" && rustup default 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --package freeink-sync --target aarch64-apple-ios --target aarch64-linux-android
+      # Builds it for the web, too.
+      - name: Sign in, get a note, change it and send it in Chrome
+        run: CHROME=google-chrome cargo test --locked --test browser -- --ignored --nocapture
+
   compose:
     strategy:
       matrix:
@@ -90,7 +105,7 @@ jobs:
   # The very images that were tested, and only for a version.
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, compose]
+    needs: [test, other-systems, compose]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -117,7 +117,7 @@ Conventional server-side encryption:
 
 End-to-end encryption (**recommended**):
 - **Recovery**: a forgotten password needs the recovery code. Without it, the cloud copy is lost for good. Notes on any computer remain, because FreeInk is local first.
-- **Web**: possible, but whoever serves the page could serve code that steals keys. It is weaker than the desktop app, and we must say so.
+- **Web**: possible, but weaker, and we must say so. The browser gets its program from the server again with every visit. So **whoever controls that server, or breaks into it, can serve a page that sends the password and all keys away**, to one user only and without a trace. For that user, encryption then protects against a stolen disk or backup, but not against the operator. The desktop app does not have this problem: its updates are signed and do not come from the cloud server. An installed phone app is like the desktop app.
 - **Search**: no loss today, the app only searches its own list. Server-side handwriting search is ruled out.
 - **Sharing**: a private note has a derived key that cannot be changed, so it is never given away. A note that gets shared gets a **random key** first, and its newest pages are sent again under it. The key goes to the other person's public key, or behind `#` in a link. To take access away, the note gets another random key, and its newest pages are sent once more. The person keeps what they could read before, old versions included, and cannot read later ones. The random keys of a note are kept in the owner's encrypted data with a number, and an object of such a note says which number it needs. That is a new algorithm byte, not a new format.
 - **Collaboration**: the server relays messages it cannot read, and clients do the compaction.
@@ -273,7 +273,7 @@ Measured in the app (release build without a window, this Mac, frames of 1420 ×
 - `/v1` in the path, JSON for metadata, plain bytes for objects. `GET /v1/server` tells versions, limits and registration mode.
 - Encrypted parts carry a format number. A client that is too old for one shows "update FreeInk" and never overwrites that part.
 - An old protocol version works for at least 12 months after its successor. After that the answer is a clear "update required".
-- `docs/PROTOCOL.md` plus test vectors for encryption and merging, so others can write clients.
+- `docs/PROTOCOL.md` plus test vectors for messages, encryption and merging, so others can write clients. **Version 1 is frozen.** To see whether the document is enough, a client of 100 lines in JavaScript was written from it alone. It fits the vectors, and changed a note on a real server that the Rust client then read.
 - Health: `/health/live` and `/health/ready` (database, objects, free space). Metrics on a separate local port.
 - Logs: route name, status, duration, bytes, request id. Never names, tokens, hashes, bodies or IP addresses.
 
@@ -301,6 +301,15 @@ Acceptance targets for the server, measured on this Mac (release build, disk flu
 Acceptance targets for the app. Section 10 has the numbers. All are met but for the frames that save, and the ink delay in a real window is not measured:
 - Cloud off: no difference in `bench/run.mjs`. Cloud on: frame times and ink delay within its normal variation.
 - At most 40 MB more memory and one core while uploading, one request per 25 s when idle, which waits at the server (the simulator checks that a look without changes is one request).
+
+Web and phones: there is no such app, and nothing was added for one. What was checked, so that the protocol does not stand in their way:
+- **`freeink-sync` builds for the web, iOS and Android as it is.** CI builds all three. In Chrome, a test signs in, gets a note, changes it and sends it.
+- **A Web Worker is enough**, so `Http` and `Library` stay as they are, without `async`. In a worker, a request may wait for its answer. The files of a browser (OPFS) can be read and written there without waiting, too, which a library would need; the test keeps its notes in memory. While the worker signed in, the page never stood still for more than 6 ms. The page itself can wait for news and wake the worker.
+- **No CORS headers, and no setting for them.** A web app comes from the same address as the server, behind the same proxy, and a phone app does not need them. If somebody ever wants pages from elsewhere, the proxy can add the headers without a change here.
+- **The key of a password** needs 64 MiB for as long as it is computed. That takes 0.06 s on this Mac, 0.3 s on its slow cores in the background, and 0.1 s in Chrome with everything else of signing in. A cheap phone has about a tenth to a twentieth of the speed, so 1 to 3 s, once for each time somebody signs in. That is estimated and not measured: no such phone was at hand. Less memory would make guessing cheaper for everybody, so it stays.
+- **Memory**: large files go to the disk in pieces of at most 8 MiB, but a note that is fetched is in memory with all its new pages. That is much for a phone: 120 pages with 300 lines each, 51 MB of text, took more than 1 GB. The program for the browser has 1.4 MB, and took 65 MB while it ran, nearly all for the password.
+- **One note only**, or only the titles, can be fetched with the protocol as it is. The ready-made `Client` always fetches everything. A phone app would need a library that knows of pages that are not on the device; `Library` has no word for that yet.
+- **Sleep**: every request can be cut and sent again, so nothing special is needed. The server cannot wake a phone. That would go through Apple or Google.
 
 ## 12. Operations, cost, license
 
