@@ -57,7 +57,7 @@ Every other status than 2xx comes with `{error, message, objects?}`. `message` i
 | `not_found` | 404 | Not there, or it belongs to somebody else. The server does not say which. |
 | `taken` | 409 | Another account has this name. |
 | `invalid`, `too_large` | 400, 413 | A mistake in the client. The same request will fail again. |
-| `too_many_requests` | 429 | Wait a minute. |
+| `too_many_requests` | 429 | Wait some minutes. |
 | `update_required` | 426 | This server does not speak your version any more. |
 | `internal` | 500 | Try again later. |
 

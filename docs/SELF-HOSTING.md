@@ -114,6 +114,8 @@ Then all devices have to sign in again. They notice that the server came back fr
 git pull && docker compose --profile tls up -d
 ```
 
+**Hear of new versions:** on [GitHub](https://github.com/freeink-app/freeink-cloud), choose *Watch → Custom → Releases*. GitHub then writes you an email for each. A release says if it fixes a hole. Install those soon.
+
 Make a backup before. If the database needs a change, the server also writes `before-migration-<number>.db` into the data folder first. Older FreeInk versions keep working with a newer server for at least 12 months.
 
 To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and `freeink-cloud.db-shm` away, rename the copy to `freeink-cloud.db`, and start the old version: `git checkout v<number>`, then the same `docker compose` command. The devices send again what came after the copy.

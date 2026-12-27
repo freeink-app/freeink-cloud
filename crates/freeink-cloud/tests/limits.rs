@@ -4,7 +4,7 @@ mod common;
 
 use axum::body::Body;
 use axum::http::Request;
-use common::user::{User, refused};
+use common::user::{User, json, proof, refused};
 use common::{Folder, Server, config};
 use freeink_cloud::limits::AT_ONCE;
 use freeink_cloud::{Cloud, http};
@@ -22,26 +22,60 @@ fn strict(folder: &Folder) -> Server {
 #[test]
 fn guessing_passwords_takes_long() {
     let folder = Folder::new();
-    let mut cloud = Cloud::open(config(&folder.0)).unwrap();
-    cloud.limits.off = false;
-    let server = Server::of(cloud);
-    let mut api = server.api();
-    let guess = SignIn {
-        user: "ann".into(),
-        proof: Proof::Password("guess".into()),
-        device: String::new(),
+    let mut config = config(&folder.0);
+    config.behind_proxy = true;
+    let server = Server::of(Cloud::open(config).unwrap());
+    let ann = User::new(&server, "ann");
+    let guess = |user: &str, address: u8| {
+        let ask = SignIn {
+            user: user.into(),
+            proof: Proof::Password("guess".into()),
+            device: String::new(),
+        };
+        let from = format!("192.0.2.{address}");
+        let headers = [("x-forwarded-for", from.as_str())];
+        let body = json(&ask);
+        server.ask("POST", "/v1/sessions", &headers, body).0
     };
-    let guess = || {
-        let body = serde_json::to_vec(&guess).unwrap();
-        server.send("POST", "/v1/sessions", None, body).0
+    assert!((0..10).all(|_| guess("ann", 1) == 401));
+    assert_eq!(guess("Ann", 1), 429);
+    // The same address may still be that of another user. And it does not keep Ann out elsewhere.
+    assert_eq!(guess("bob", 1), 401);
+    assert!((0..20).all(|n| guess("ann", 2 + n % 2) == 401));
+    assert_eq!(guess("ann", 4), 429, "all addresses together");
+
+    // A stolen device may send from many addresses.
+    let bearer = format!("Bearer {}", ann.api.token.as_ref().unwrap());
+    let prove = |n: u8| {
+        let from = format!("192.0.2.{}", 100 + n);
+        let headers = [("authorization", &*bearer), ("x-forwarded-for", &from)];
+        let wrong = proof("wrong");
+        match n % 3 {
+            0 => {
+                let ask = json(&DeleteAccount { proof: wrong });
+                server.ask("DELETE", "/v1/account", &headers, ask).0
+            }
+            1 => {
+                let notes = Vec::new();
+                let ask = json(&Forget {
+                    proof: wrong,
+                    notes,
+                });
+                server.ask("POST", "/v1/notes/forget", &headers, ask).0
+            }
+            _ => {
+                let ask = json(&NewLocks {
+                    proof: wrong,
+                    password: None,
+                    recovery: None,
+                    end_other_sessions: false,
+                });
+                server.ask("PUT", "/v1/account/locks", &headers, ask).0
+            }
+        }
     };
-    let first: Vec<u16> = (0..30).map(|_| guess()).collect();
-    assert!(first.iter().all(|status| *status == 401));
-    assert_eq!(guess(), 429);
-    refused(
-        api.sign_in("bob", "x", "x").map(|_| ()),
-        Problem::TooManyRequests,
-    );
+    assert!((0..10).all(|n| prove(n) == 403));
+    assert!((10..13).all(|n| prove(n) == 429));
 }
 
 #[test]

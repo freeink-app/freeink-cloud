@@ -11,26 +11,32 @@ use std::time::Instant;
 pub enum Who {
     /// Somebody who has not signed in.
     Address(IpAddr),
-    /// Somebody who tries to sign in as this user.
+    /// Somebody who tries to sign in as this user, from anywhere.
     User(String),
+    /// The same from one address, which gets less. So it takes many to keep a user out.
+    Guess(String, IpAddr),
     Account(i64),
+    /// A device that is signed in, but has to prove more. It may be stolen.
+    Proof(i64),
 }
 
 impl Who {
     /// How many requests at once, and how many more in a second.
     fn allowed(&self) -> (f64, f64) {
         match self {
-            Self::Address(_) | Self::User(_) => (30.0, 0.2),
+            Self::Address(_) => (30.0, 0.2),
+            Self::User(_) => (30.0, 0.02),
+            Self::Guess(..) | Self::Proof(_) => (10.0, 0.003),
             Self::Account(_) => (3000.0, 50.0),
         }
     }
+}
 
-    /// One customer of an IPv6 provider has at least 2^64 addresses.
-    pub fn address(ip: IpAddr) -> Self {
-        Self::Address(match ip.to_canonical() {
-            IpAddr::V6(v6) => IpAddr::V6((v6.to_bits() >> 64 << 64).into()),
-            v4 => v4,
-        })
+/// One customer of an IPv6 provider has at least 2^64 addresses.
+pub fn network(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6((v6.to_bits() >> 64 << 64).into()),
+        v4 => v4,
     }
 }
 
@@ -63,7 +69,7 @@ pub struct Limits {
 
 const TOO_MANY: Fault = Fault::Say(
     Problem::TooManyRequests,
-    "Too many requests. Try again in a minute",
+    "Too many requests. Try again in some minutes",
 );
 
 impl Limits {
@@ -111,7 +117,7 @@ mod tests {
     #[test]
     fn somebody_who_asks_too_often_has_to_wait() {
         let (limits, now) = (Limits::default(), Instant::now());
-        let ip = |text: &str| Who::address(text.parse().unwrap());
+        let ip = |text: &str| Who::Address(network(text.parse().unwrap()));
         for _ in 0..30 {
             limits.check_at(ip("2001:db8::1"), now).unwrap();
         }
