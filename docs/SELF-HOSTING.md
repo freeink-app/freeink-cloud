@@ -91,7 +91,7 @@ docker volume rm freeink-try
 
 **9. Follow the releases,** see [Upgrade](#upgrade).
 
-**If the computer is gone:** do steps 2, 3 and 5 on a new one with the old `.env`, and before step 6 `docker compose run --rm server restore s3://<bucket>/freeink`. If you forget that, nothing is lost: the empty server does not write over the backup. Stop it, `docker volume rm` its volume `data`, and restore. Then everybody signs in again.
+**If the computer is gone:** do steps 2, 3 and 5 on a new one with the old `.env`, and before step 6 `docker compose run --rm server restore s3://<bucket>/freeink`. If you forget that, nothing is lost: the empty server does not write over the backup. Stop it with `docker compose --profile tls down`, remove its empty volume with `docker volume rm freeink-cloud_data`, and restore. Then everybody signs in again.
 
 ## Accounts
 
