@@ -7,6 +7,7 @@ pub mod api;
 pub mod client;
 pub mod content;
 pub mod crypto;
+pub mod files;
 pub mod merge;
 pub mod wire;
 

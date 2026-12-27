@@ -52,6 +52,24 @@ fn new_page(world: &World, random: &mut Random, old: bool) -> Value {
     json!({"width": 800, "paper": world.stamp(), "items": items})
 }
 
+/// As much of a ZIP as a client looks at. Each letter is a picture.
+pub fn large_word_file(text: String, pictures: &str) -> Vec<u8> {
+    let number = |n: usize| (n as u32).to_le_bytes();
+    let pictures = pictures.bytes().map(|letter| vec![letter; 550_000]);
+    let (mut file, mut list) = (Vec::new(), Vec::new());
+    for entry in std::iter::once(text.into_bytes()).chain(pictures) {
+        list.extend([b"PK\x01\x02", &[0; 38][..], &number(file.len())].concat());
+        file.extend(entry);
+    }
+    let sizes = [number(list.len()), number(file.len())].concat();
+    [
+        file,
+        list,
+        [b"PK\x05\x06", &[0; 8][..], &sizes, &[0; 2]].concat(),
+    ]
+    .concat()
+}
+
 /// An eraser goes across a line, as in FreeInk: the first piece keeps the id.
 fn cut(world: &World, random: &mut Random, items: &mut Vec<Value>, n: usize) {
     let (from, to) = (
@@ -161,7 +179,13 @@ pub fn write(world: &World, library: &Shared, random: &mut Random, program: &Pro
     }
     if random.chance(5) {
         let word = random.id().to_string();
-        let bytes = world.stamp().into_bytes();
+        let bytes = match random.chance(6) {
+            true => {
+                let text = world.stamp() + &" ".repeat(random.below(100_000));
+                large_word_file(text, random.pick(&["aa", "ab", "cba"]).unwrap())
+            }
+            false => world.stamp().into_bytes(),
+        };
         state.files.insert((id, word.clone()), bytes);
         let before = &mut state.notes.get_mut(&id).unwrap().manifest["word"];
         let before = std::mem::replace(before, word.into());

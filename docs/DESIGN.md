@@ -4,7 +4,7 @@ Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeIn
 
 - Stage 1, the server and `freeink-sync`: done.
 - Stage 2, the desktop app (section 10): done, and in FreeInk since 1.17.0.
-- Stage 3, recovery and ownership of data: done here. The app has it from the release after 1.17.0 on.
+- Stage 3, recovery and ownership of data: done, and in FreeInk since 1.18.0.
 - Stage 4, hardening for production: not started.
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
@@ -45,6 +45,7 @@ Corrections that shape the design:
 - **Revision**: a random id made by the client, the server's sequence number and time, the device, and the objects that it needs. Every revision names its files itself, so any one can be restored alone.
 - **Object**: at most 8 MiB of ciphertext, immutable, named by its SHA-256, private to one account.
 - Large files are lists of objects. The list and the file's key are inside the encrypted parts that show the file.
+- A Word file of more than 1 MB is cut where its pictures begin and end, and each piece has a key of its own. So versions share what is the same (section 12).
 - Pictures leave the page JSON on the wire and become files. Clients put them back, so the local format does not change.
 - The modified time travels in each part, so edits on different pages never collide in the manifest.
 
@@ -152,7 +153,7 @@ The server still sees: user name, IP address, device names, number and size of n
 ## 8. History, recovery and backup
 
 - Default retention: every revision for 24 h, the last of each hour for 7 days, the last of each day for 90 days, and always the newest.
-- **Word files of more than 1 MB have less:** every revision for 24 h, then the last of each day for 14 days. Section 12 says why. When such a note is deleted, its last version stays for 30 days like all others.
+- **Versions of a Word file have less if more than 1 MB is only in that one version:** every revision for 24 h, then the last of each day for 14 days. Section 12 says why. When such a note is deleted, its last version stays for 30 days like all others.
 - They count from when a revision was **replaced**, not from when it was made. Otherwise a page that was fine for a year and is damaged today would lose its good version tomorrow.
 - Deleted notes can be restored for 30 days. All periods are configurable.
 - **Deleting for good** (`POST /v1/notes/forget`) does at once what would happen later: a deleted note loses all content, and any other note its old versions. The space is free with the answer. Backups still have the content until they expire.
@@ -291,10 +292,47 @@ Assumptions: 200 MB per user with history, 30 page versions a day, two devices. 
 - 100 users: 20 GB, about €7–10 a month.
 - 1,000 users: 200 GB, about €15–25.
 - 10,000 users: 2 TB and 9 million uploads a month, about €100–130.
-- **Word notes are the exception.** A `.docx` is sent as a whole after every change, and nothing of it can be shared with the last version. A file of 10 MB that is saved every 10 minutes fills 2 GB in about 200 saves, or four working days. The usual retention does not help enough: 48 versions of the last day, 40 hourly and 60 daily ones are 1.5 GB for this one file.
-- So the app sends a Word file when it is closed, and at most once an hour while it is open. And of files above 1 MB, only 14 daily versions stay after the first day. With 10 versions a day, this file then needs about 0.25 GB. Smaller files are no problem: 200 versions of 1 MB are 0.2 GB.
+- **Word notes are the exception.** Their text is one compressed part of the `.docx`, which is new after every change. FreeInk 1.17 and 1.18 also sent all pictures again. A file of 10 MB that was saved every 10 minutes filled 2 GB in about 200 saves, or four working days.
+- So the app sends a Word file when it is closed, and at most once an hour while it is open. Of a file of more than 1 MB it sends only the pieces that are new. 200 versions of that file now need about 17 MB, if its size comes from pictures.
+- And of versions that need more than 1 MB for themselves, only 14 daily ones stay after the first day: those that older apps sent, and files with a very long text. With 10 versions a day, a file of 10 MB then needs about 0.25 GB.
 - If all 10,000 filled a 2 GB quota, it would be about €450. The quota decides the cost.
 - Prices: [R2](https://developers.cloudflare.com/r2/pricing/index.md) and [B2](https://www.backblaze.com/cloud-storage/pricing) from their own pages. For [Hetzner](https://costgoat.com/pricing/hetzner), sources disagree after two increases in 2026, so check before ordering.
+
+How others save a document (read in December 2026, on the pages of the makers or in their source code):
+
+| | A small change | The whole file | A version to go back to |
+|---|---|---|---|
+| Google Docs | [added to a list of changes](https://drive.googleblog.com/2010/09/whats-different-about-new-google-docs_22.html), sent at once (described in 2010) | How often it writes a `.docx` is [not published](https://support.google.com/drive/answer/9276408?hl=en) | Merged later. Other files: [30 days or 100 versions](https://support.google.com/drive/answer/2409045?hl=en) |
+| Word, file in OneDrive | [every few seconds](https://support.microsoft.com/en-us/office/collab-files/what-is-autosave), and [not the whole file](https://techcommunity.microsoft.com/discussions/onedriveforbusiness/learn-how-onedrive-sync-works-with-office-2016/41435) (described in 2017) | | about every 10 min |
+| Word, file on the computer | | A recovery copy [every 10 min](https://support.microsoft.com/office/recover-files-in-office-for-mac-6c6425b1-6559-4bbf-8f80-4f038402ff02) (page for the Mac). The file itself only when the user saves | |
+| LibreOffice | | A recovery copy [every 10 min](https://raw.githubusercontent.com/LibreOffice/core/master/officecfg/registry/schema/org/openoffice/Office/Recovery.xcs), once nobody typed for 10 s | |
+| ONLYOFFICE | [after 1 to 2 s](https://raw.githubusercontent.com/ONLYOFFICE/sdkjs/master/common/apiBase.js) | [5 s after the last person closed it](https://api.onlyoffice.com/docs/docs-api/get-started/how-it-works/saving-file/) | |
+| Collabora | | [30 s after the last change, at most 5 min](https://sdk.collaboraonline.com/docs/installation/Configuration.html). Every 30 s since it saves in the background | |
+| Figma | [every 0.5 s](https://www.figma.com/blog/making-multiplayer-more-reliable/) | every 30 to 60 s, on the server | |
+| Xournal++ | | A copy [every 3 min](https://raw.githubusercontent.com/xournalpp/xournalpp/master/src/core/control/settings/Settings.cpp). Large files [freeze it](https://github.com/xournalpp/xournalpp/issues/2675) | |
+| FreeInk 1.18 | | 5 s after the last change, at most 60 s. The user's own file only with Ctrl + S | Cloud: when it is closed, or after an hour |
+
+- All of them save something without being asked. They keep three things apart: work that must survive a crash, the file itself, and versions. FreeInk does, too.
+- What differs is the price of a save. FreeInk writes the whole file, on the thread that draws the window.
+
+Measured with FreeInk 1.18.0 on this Mac (release build, made-up files, pictures of noise, median of 9):
+
+| | One save stops the window for | New in the file after one more change |
+|---|---|---|
+| 5 pages of text, 9 KB | 8 ms | 8 KB |
+| 91 pages of text, 0.13 MB | 76 ms | 132 KB |
+| 31 pages with 20 pictures, 10 MB | 105 ms | 36 KB (0.4 %) |
+| 61 pages with 40 pictures, 30 MB | 271 ms | 70 KB (0.2 %) |
+
+What followed:
+1. **The app waits longer when a save is slow.** If the last one took more than 50 ms: 30 s after the last change, at most 5 min. Closing, another note, another window and a crash of the app itself save at once as before, so only a power cut or a killed program can cost these minutes.
+2. **Only the new pieces of a large `.docx` are sent**, and fetched. A `.docx` is a ZIP, and pictures stay the same bytes in it. Microsoft [cuts these files at the same places](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-fsshttpd/1cb2efd5-db6f-40fe-aae6-6957666c4e42). In the files above, 37 of 10,141 KB and 73 of 30,116 KB were new.
+   - FreeInk 1.17 and 1.18 cannot read these notes. They say that a newer FreeInk is needed and leave them alone. Smaller Word files and all other notes are as before.
+   - The server sees which pieces stay the same, and their sizes. It cannot tell what they are.
+   - The first upload and the first download need one request for each picture of 32 KB or more, and 1000 at the most.
+   - Not checked: whether Word itself leaves the pictures as they are when it saves. If not, the file is sent as a whole that one time.
+
+**Later, if it is needed: a journal of small changes in the app**, as Google Docs and Figma have. A letter is 20 bytes, a pen line 445. 200 edits of text, replayed over the first file, gave the same file in all six tests. But ink is only partly in that journal, an older FreeInk would ignore it, and a file that is read again may get other ids. Only if losing minutes in a power cut turns out to be a problem.
 
 Upgrades:
 - Every version is an image at `ghcr.io/freeink-app/freeink-cloud`, for `amd64` and `arm64`. CI starts it, backs it up and restores it before it is published. Building takes a process of 570 MB, too much for the small server below.
@@ -316,7 +354,7 @@ License (FreeInk is MIT, and you are its only human committer):
 4. **AGPL-3.0 for the server, MIT for `freeink-sync`.** Recommended. Cost: server code cannot move into the app. All MIT is the easy alternative.
 5. **User name and recovery code, no email, registration by invitation.** Recommended. Cost: no way to contact users about incidents, so a public launch probably adds an optional email.
 6. **Permanent page ids and content-based item ids in FreeInk (Stage 2).** Needed for safe sync. It writes an existing optional field. Older versions still open these notes.
-7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable. Changed on 2026-12-27: 24 h and 14 days for large Word files.
+7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable. Changed on 2026-12-27: 24 h and 14 days for versions of Word files that need more than 1 MB for themselves.
 
 ## 14. After approval
 
@@ -344,5 +382,6 @@ The sections above are up to date. These are the places where they differ from w
 - Section 4: without a common version, a Word file counts more than none. And when a restored server lacks a file that is gone here, too, the old version goes to the history without it. Before, that note was never sent again.
 - Section 8: an old version comes back as a new note, not as a new revision of the same note. Nobody has to know which of two changes counts, and the present version cannot get lost.
 - Section 4: a note keeps its pages when two devices together deleted all of them. Before, such a note had none, and FreeInk 1.17.0 ends when it is open.
-- Section 8: large Word files have a shorter history (decision 7).
+- Section 8: versions of Word files that need much space have a shorter history (decision 7).
+- Section 3: large Word files are cut where their pictures are, and versions share the pieces. The first format sent them as a whole.
 - Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.

@@ -9,8 +9,9 @@ mod push;
 
 use crate::Error;
 use crate::api::{Api, Http};
-use crate::content::{Common, FileRef, Reader};
+use crate::content::{Common, Reader};
 use crate::crypto::Key;
+use crate::files::FileRef;
 use crate::wire::{Digest, MANIFEST, Problem};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

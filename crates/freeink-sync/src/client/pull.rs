@@ -4,11 +4,9 @@ use super::{
     Change, Client, Known, Library, LocalNote, Position, Record, Report, TRIES, is, page_ids,
 };
 use crate::api::Http;
-use crate::content::{
-    Common, FileRef, Part, file_place, give_ids, pdf_of, picture_ids, pieces, put_pictures, shown,
-};
-use crate::crypto::{Key, PIECE};
-use crate::wire::{Changes, Digest, MANIFEST, Problem, Revision};
+use crate::content::{Common, Part, give_ids, pdf_of, picture_ids, put_pictures, shown};
+use crate::files::FileRef;
+use crate::wire::{Changes, Digest, Hash, MANIFEST, Problem, Revision};
 use crate::{Error, merge};
 use serde_json::Value;
 use std::collections::hash_map::Entry;
@@ -468,8 +466,8 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 .get(&id)
                 .ok_or(Error::Damaged("a picture is missing"))?;
             let mut picture = Vec::new();
-            for n in 0..pieces(from.size) {
-                picture.extend(self.file_piece(from, n)?);
+            for piece in from.pieces()? {
+                picture.extend(piece.open(&self.api.get(piece.object)?)?);
             }
             self.library.set_file_ref(&id, Some(from))?;
             pictures.insert(id, picture);
@@ -478,29 +476,52 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         put_pictures(&mut part.doc, read)
     }
 
-    fn file_piece(&mut self, from: &FileRef, n: usize) -> Result<Vec<u8>, Error> {
-        let count = pieces(from.size);
-        let object = from.objects.get(n).filter(|_| from.objects.len() == count);
-        let sealed = self.api.get(*object.ok_or(Error::Damaged("a file"))?)?;
-        Key::from_text(&from.key)?.open(&file_place(n, count), &sealed)
-    }
-
-    /// Takes a file from this note, or from the server if it is not there.
+    /// Takes a file from this note, or from the server if it is not there. `note` may have some
+    /// pieces of it in the version that it shows now.
     fn stage(&mut self, note: Uuid, file: &str, from: &FileRef) -> Result<(), Error> {
-        let is_here = self.library.file_size(note, file)? == Some(from.size);
         let done = self.library.staged(file)?;
-        for n in pieces(done)..pieces(from.size) {
-            let start = (n * PIECE) as u64;
-            let piece = match is_here {
-                true => self.library.read_file(note, file, start, PIECE)?,
-                false => self.file_piece(from, n)?,
+        let mut pieces = from.pieces()?;
+        pieces.retain(|piece| piece.from >= done);
+        let mut here = HashMap::new();
+        if self.library.file_size(note, file)? == Some(from.size) {
+            let all = pieces.iter().map(|p| (p.object, (file.to_owned(), p.from)));
+            here.extend(all);
+        } else if !from.parts.is_empty() {
+            here = self.word_pieces(note)?;
+        }
+        for piece in pieces {
+            // The user may have deleted it meanwhile.
+            let read = |(file, from): &(String, u64)| {
+                let content = self.library.read_file(note, file, *from, piece.size);
+                content.ok()
             };
-            self.library.stage(file, start, &piece)?;
+            let content = match here.get(&piece.object).and_then(read) {
+                Some(content) => content,
+                None => piece.open(&self.api.get(piece.object)?)?,
+            };
+            self.library.stage(file, piece.from, &content)?;
         }
         if self.library.staged(file)? != from.size {
             return Err(Error::Damaged("a file"));
         }
         self.library.set_file_ref(file, Some(from))
+    }
+
+    /// The pieces of the Word file that a note shows now: in which file and where.
+    fn word_pieces(&self, note: Uuid) -> Result<HashMap<Hash, (String, u64)>, Error> {
+        let doc = self.library.doc(note, MANIFEST)?;
+        let Some(file) = doc.as_ref().and_then(|doc| doc.get("word")?.as_str()) else {
+            return Ok(HashMap::new());
+        };
+        let known = self.library.file_ref(file)?;
+        let known = known.filter(|known| !known.parts.is_empty());
+        let (Some(known), Some(_)) = (known, self.library.file_size(note, file)?) else {
+            return Ok(HashMap::new());
+        };
+        let pieces = known.pieces()?.into_iter();
+        Ok(pieces
+            .map(|p| (p.object, (file.to_owned(), p.from)))
+            .collect())
     }
 }
 

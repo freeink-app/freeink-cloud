@@ -113,6 +113,17 @@ The content is this JSON, compressed as raw deflate and cut into pieces of 8,388
 
 **Files** are the PDF, the Word file and the large pictures that a part shows. Piece `n` of `count` (8,388,567 bytes each, the last one shorter) is sealed with the file key at the place `"file" ‖ n ‖ count`. List all objects of its files in `files` of a pushed part, also if the server has them already. It deletes objects that no revision needs.
 
+**Large Word files** (more than 1 MiB) have pieces that the next version can share. Such a file has no `key`, but `parts`, one for each object, in order:
+
+```json
+{"size": 123, "objects": ["…", "…"], "parts": [{"key": "…", "size": 100}, {"key": "…", "size": 23}]}
+```
+
+- A piece is sealed as if it were a whole file: with a key made of its own content, and at the place `"file" ‖ 0 ‖ 1`. So a piece with the same content is the same object. It has 1 to 8,388,567 bytes, and all sizes together are `size`.
+- Cut where the entries of the ZIP begin and end, but leave entries of less than 32 KiB together with their neighbors. Any other cut can be read, too.
+- A part with such a file has `format` 2, all others have 1. FreeInk 1.17 and 1.18 know only 1.
+- Before you fetch a piece, look whether the version that is here has it.
+
 **Manifest**: `{"title", "created", "word": "<file id>" or null, "pages": ["<page id>", …]}`.
 
 **Page**: the page as in a `.freeink` file, but without `id`, which is the part. A PDF page has `pdf.file`, the id of the file. A picture (`src` of an item, `data:<type>;base64,<data>`) of 32 KiB or more becomes a file with the id `picture-<SHA-256 of its bytes>`, and `src` becomes `data:<type>;base64,@picture-<…>`.

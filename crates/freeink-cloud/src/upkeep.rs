@@ -9,7 +9,7 @@ use std::io;
 use uuid::Uuid;
 
 const DAY: i64 = 24 * 60 * 60;
-/// Bytes. Only a Word file belongs to a manifest, and none of it is shared with the next version.
+/// Bytes that only this version of a manifest needs. They are of its Word file.
 const LARGE: i64 = 1 << 20;
 /// Objects that no revision needs. An upload may take days until its push comes.
 const UNUSED: i64 = 7 * DAY;
@@ -54,8 +54,8 @@ impl Cloud {
     }
 
     /// Keeps fewer revisions the longer ago they were replaced. What was the newest one until
-    /// yesterday stays, however old it is. Of a large Word file, one version of each day stays, and
-    /// for a shorter time, but a deleted note keeps its last one until all of it goes.
+    /// yesterday stays, however old it is. Of versions that take much space for themselves, one of
+    /// each day stays, and for a shorter time, but a deleted note keeps its last one until all of it goes.
     fn thin_out(&self, account: i64, now: i64) -> Result<(), Fault> {
         let keep = self.config.retention;
         self.db.write(|tx| {
@@ -69,7 +69,9 @@ impl Cloud {
                         FROM (SELECT *, part = ?6 AND ?7 < (
                                 SELECT total(size) FROM revision_objects AS o
                                 JOIN objects USING (account, hash)
-                                WHERE o.account = r.account AND o.rev = r.rev) AS is_large
+                                WHERE o.account = r.account AND o.rev = r.rev AND NOT EXISTS (
+                                    SELECT 1 FROM revision_objects AS x WHERE x.account = o.account
+                                        AND x.hash = o.hash AND x.rev <> o.rev)) AS is_large
                             FROM revisions AS r WHERE account = ?1 AND until < ?2)) AS old
                     WHERE n > 1 OR until < ?4 OR is_large AND until < ?5 AND NOT EXISTS (
                         SELECT 1 FROM notes WHERE account = ?1 AND notes.note = old.note

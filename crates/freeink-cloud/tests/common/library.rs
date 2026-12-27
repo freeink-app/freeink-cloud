@@ -4,7 +4,8 @@
 use super::disk::{Disk, files_of};
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, LocalNote, Position, Record};
-use freeink_sync::content::{Common, FileRef, Reader};
+use freeink_sync::content::{Common, Reader};
+use freeink_sync::files::FileRef;
 use freeink_sync::merge::same;
 use freeink_sync::wire::{Digest, MANIFEST};
 use serde_json::{Value, json};

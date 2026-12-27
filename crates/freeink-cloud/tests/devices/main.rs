@@ -18,8 +18,9 @@ use freeink_cloud::{backup, now};
 use freeink_sync::Error;
 use freeink_sync::api::{Api, Http, Request, Secret};
 use freeink_sync::client::{Client, Library, Report};
-use freeink_sync::content::{Common, FileRef, Part, pdf_of};
+use freeink_sync::content::{Common, Part, pdf_of};
 use freeink_sync::crypto::Key;
+use freeink_sync::files::FileRef;
 use freeink_sync::merge::same;
 use freeink_sync::wire::{MANIFEST, Revision};
 use serde_json::{Value, json};
@@ -197,11 +198,16 @@ impl Device {
     }
 
     fn file(&mut self, file: &FileRef) -> Vec<u8> {
-        let key = Key::from_text(&file.key).unwrap();
-        let count = (file.objects.len() as u32).to_be_bytes();
+        let all = file.objects.len();
         let pieces = file.objects.iter().enumerate().flat_map(|(n, object)| {
-            let place = [&b"file"[..], &(n as u32).to_be_bytes(), &count].concat();
-            key.open(&place, &self.api.get(*object).unwrap()).unwrap()
+            let (key, n, all) = match file.parts.get(n) {
+                Some(part) => (&part.key, 0, 1),
+                None => (&file.key, n, all),
+            };
+            let place = [n, all].map(|n| (n as u32).to_be_bytes()).concat();
+            let place = [b"file", &place[..]].concat();
+            let sealed = self.api.get(*object).unwrap();
+            Key::from_text(key).unwrap().open(&place, &sealed).unwrap()
         });
         pieces.collect()
     }
