@@ -102,6 +102,15 @@ jobs:
           echo FREEINK_DATA=/data/new >> .env
           docker compose up -d --wait
           docker compose exec -T server freeink-cloud check
+      - name: Ask through Caddy, also while the server is away
+        env:
+          DOMAIN: localhost
+        run: |
+          docker compose --profile tls up -d --wait
+          curl --fail --insecure --retry 9 --retry-all-errors --retry-delay 1 https://localhost/health/ready
+          docker compose stop server
+          test "$(curl --insecure --silent --output /dev/null --write-out '%{http_code}' https://localhost/v1/server)" = 502
+          if docker compose logs caddy | grep remote_ip; then echo "Caddy writes down addresses"; exit 1; fi
       - if: failure()
         run: docker compose logs
       - if: startsWith(github.ref, 'refs/tags/v')

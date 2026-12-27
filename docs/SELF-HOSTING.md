@@ -214,7 +214,7 @@ To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and
 - `/health/backup` answers with 200 if the last complete backup is younger than two days, and with 503 otherwise. Also with 503 if objects are lost that no backup has: run `check` to see them, and `repair`.
 - **Set an alarm from outside**, with any service that asks an address every few minutes and writes to you: one for `/health/ready` (the server is down, or its disk is full) and one for `/health/backup`. The addresses are public and tell nothing else.
 - `/metrics` has requests and times by route, accounts, bytes, free space, and `freeink_last_backup_seconds`, for Prometheus.
-- The log is JSON on the standard error, and Docker keeps the last 50 MB. It has routes, status and times, and no names, addresses or content. Requests that came too often are only in the metrics. If the clock makes a jump of more than a month, the server says so there and removes nothing old for a day. Then set the clock right. A user can tell you the `x-request-id` of a failed request. Caddy has no access log unless you add one.
+- The log is JSON on the standard error, and Docker keeps the last 50 MB. It has routes, status and times, and no names, addresses or content. Requests that came too often are only in the metrics. If the clock makes a jump of more than a month, the server says so there and removes nothing old for a day. Then set the clock right. A user can tell you the `x-request-id` of a failed request. Caddy writes none either: `Caddyfile` turns off what it says about failed requests, because that has addresses.
 
 ## What you can see, and must protect
 
