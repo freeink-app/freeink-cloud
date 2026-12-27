@@ -404,10 +404,20 @@ fn accounts_open_with_password_or_recovery_code_only() {
     let (access, code) = register(Some(&invite)).unwrap();
     refused(register(Some(&invite)).map(|_| ()), Problem::SignIn);
     let invite = server.cloud.new_invite().unwrap();
+    let [(name, 30)] = &server.cloud.invites().unwrap()[..] else {
+        panic!("one is open, and good for 30 days");
+    };
+    refused(register(Some(name)).map(|_| ()), Problem::SignIn); // the list is no secret
     refused(register(Some(&invite)).map(|_| ()), Problem::Taken);
     register(Some(&invite))
         .map(|_| ())
         .expect_err("the invitation is still good, not the name");
+    let second = server.cloud.new_invite().unwrap();
+    assert!(server.cloud.remove_invite(name).unwrap());
+    assert!(server.cloud.remove_invite(&second).unwrap());
+    assert!(!server.cloud.remove_invite(name).unwrap());
+    assert_eq!(server.cloud.invites().unwrap(), []);
+    refused(register(Some(&invite)).map(|_| ()), Problem::SignIn);
 
     let user = "ann@example.org";
     let mut other = server.api();

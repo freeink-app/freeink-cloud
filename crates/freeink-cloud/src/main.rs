@@ -1,7 +1,7 @@
 use freeink_cloud::accounts::remove_account;
 use freeink_cloud::config::Config;
 use freeink_cloud::{Cloud, Fault, backup, http, now, repair};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -13,7 +13,9 @@ use tracing_subscriber::EnvFilter;
 const HELP: &str = "The FreeInk Cloud server. Settings come from the environment, see .env.example.
 
   freeink-cloud serve                   Run the server
-  freeink-cloud invite                  Print an invitation for a new account
+  freeink-cloud invite                  Print an invitation for a new account, good for 30 days
+  freeink-cloud invites                 List the open ones
+  freeink-cloud uninvite <invitation>   Take one back
   freeink-cloud accounts                List the accounts and their space
   freeink-cloud quota <user> <MB>       Give an account more or less space
   freeink-cloud delete <user>           Delete an account and its notes
@@ -53,19 +55,23 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             println!("{}", Cloud::open_beside(config)?.new_invite()?);
             Ok(())
         }
+        ["invites"] => {
+            for (name, days) in Cloud::open_beside(config)?.invites()? {
+                println!("{name}\tgood for {days} more days");
+            }
+            Ok(())
+        }
+        ["uninvite", invite] => {
+            let found = Cloud::open_beside(config)?.remove_invite(invite)?;
+            found_it(found, "invitation")
+        }
         ["accounts"] => list_accounts(&Cloud::open_beside(config)?),
         ["quota", user, mb] => {
-            let bytes = mb
-                .parse::<i64>()
-                .ok()
-                .and_then(|mb| mb.checked_mul(1024 * 1024));
-            let bytes = bytes.ok_or(Fault::Broken("the space is a number of MB".into()))?;
-            let sql = "UPDATE accounts SET quota = ?2 WHERE user = ?1";
-            let cloud = Cloud::open_beside(config)?;
-            let found = cloud
-                .db
-                .write(|tx| Ok(tx.execute(sql, params![user, bytes])?))?;
-            found_user(found > 0)
+            let mb = mb.parse::<u32>().ok();
+            let mb = mb.ok_or(Fault::Broken("the space is a number of MB".into()))?;
+            let bytes = u64::from(mb) * 1024 * 1024;
+            let found = Cloud::open_beside(config)?.set_quota(user, bytes)?;
+            found_it(found, "user")
         }
         ["delete", user] => {
             let cloud = Cloud::open_beside(config)?;
@@ -74,7 +80,7 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
                 let id = tx.query_row(sql, [user], |r| r.get(0)).optional()?;
                 id.map(|id| remove_account(tx, id)).transpose()
             })?;
-            found_user(found.is_some())?;
+            found_it(found.is_some(), "user")?;
             cloud.clear_deleted_accounts()
         }
         ["backup"] => match config.backup_to.clone() {
@@ -117,9 +123,9 @@ fn all_there(bad: u64) -> Result<(), Fault> {
     Ok(())
 }
 
-fn found_user(found: bool) -> Result<(), Fault> {
+fn found_it(found: bool, what: &str) -> Result<(), Fault> {
     if !found {
-        return Err(Fault::Broken("there is no such user".into()));
+        return Err(Fault::Broken(format!("there is no such {what}")));
     }
     println!("Done.");
     Ok(())
@@ -168,6 +174,13 @@ fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
         }
         Ok(())
     })?;
+    if let Some(room) = cloud.db.read(|tx| cloud.room(tx))? {
+        let [promised, there] = [room.promised, room.there].map(|bytes| bytes >> 20);
+        println!("Together, with open invitations: up to {promised} of {there} MB on the disk");
+        if promised > there {
+            eprintln!("Warning: the accounts could fill the disk. Lower FREEINK_QUOTA_MB");
+        }
+    }
     if let Some(why) = backup::is_late(&cloud.config, &cloud.db)? {
         eprintln!("Warning: {why}");
     }
@@ -187,6 +200,15 @@ async fn serve(config: Config) -> Result<(), Fault> {
         && let Some(why) = backup::is_late(&cloud.config, &cloud.db)?
     {
         tracing::warn!(why, "FREEINK_BACKUP_TO is not set");
+    }
+    if let Some(room) = cloud.db.read(|tx| cloud.room(tx))?
+        && room.promised > room.there
+    {
+        tracing::warn!(
+            room.promised,
+            room.there,
+            "the accounts could fill the disk"
+        );
     }
     tokio::spawn(take_care(cloud.clone()));
     let listener = TcpListener::bind(cloud.config.bind).await?;

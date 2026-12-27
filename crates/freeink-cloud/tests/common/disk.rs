@@ -38,6 +38,11 @@ fn open(path: &Path) -> Connection {
     conn
 }
 
+fn notebook(path: &Path, key: &Key) -> Notebook {
+    let gate = |_, _: Option<&_>| Ok(Box::new(|_| ()) as Release);
+    Notebook::new(open(path), key.clone(), Box::new(gate))
+}
+
 /// FreeInk writes the id first.
 pub fn text_of(id: &str, page: &Value) -> String {
     format!(r#"{{"id":"{id}",{}"#, &page.to_string()[1..])
@@ -57,9 +62,15 @@ impl Disk {
             save_row(&app, *id, note);
         }
         turn_on(&app, &[]).unwrap();
-        let gate = |_, _: Option<&_>| Ok(Box::new(|_| ()) as Release);
-        let library = Notebook::new(open(path), key.clone(), Box::new(gate));
+        let library = notebook(path, key);
         Self { app, library, old }
+    }
+
+    /// The user turns the cloud off, and on again with another account.
+    pub fn change_account(&mut self, key: &Key) {
+        self.turn_off();
+        turn_on(&self.app, &[]).unwrap();
+        self.library = notebook(Path::new(self.app.path().unwrap()), key);
     }
 
     /// The app saves a note.

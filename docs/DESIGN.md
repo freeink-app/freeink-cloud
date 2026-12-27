@@ -150,7 +150,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - Each device has a random 256-bit token. The server stores only its hash. Users see and revoke devices. Unused tokens end after 180 days.
 - On the computer, token and account key are in a file for this user only, beside the library but outside `freeink.db` and its copies. The macOS keychain can follow when the app has a stable signature; with today's ad-hoc signature I expect it to ask again after updates (not tested).
 - **A stolen device cannot lock the owner out.** A new password, a new recovery code, deleting the account and deleting notes for good all need the password or the recovery code, not only a session. That must include the password: a thief who could set a new one would have what a new recovery code needs. The cost: whoever lost both, but still has a device, makes a new account and sends the notes there.
-- **Guessing is slow.** For one user, signing in allows 30 tries and then 1,700 a day from everywhere, of which one address gets 10 and then 260. A device that is signed in gets as many as one address to prove the password. A password has at least 10 letters. The cost: with many addresses, a stranger can keep somebody from signing in on a new device for a while. Devices that are signed in do not notice.
+- **Guessing is slow.** For one user, signing in allows 30 tries and then 1,700 a day from everywhere, of which one address gets 10 and then 260. A device that is signed in gets as many as one address to prove the password. The app asks for at least 10 letters. The cost: with many addresses, a stranger can keep somebody from signing in on a new device for a while. Devices that are signed in do not notice.
 - Setting a new password offers to end all other sessions.
 - Passkeys, two-factor and sign-in with other companies come later, if needed.
 - Deleting an account asks for the password, ends all sessions at once, and removes rows and objects within 24 h. Backups expire within 35 days. Local notes stay.
@@ -289,6 +289,13 @@ Acceptance targets for the server, measured on this Mac (release build, disk flu
 | Changes, p95 | 20 ms | 7 ms | 73 ms |
 
 - 10,000 users with 30 pushes a day need 4 per second. That it runs on 2 cores of a rented server is not measured yet.
+- Everybody writes at once, a page of 130 KB every 5 s, while a second device of each waits for it and fetches it. The database has 2,000 versions of each. The time of the news is from the start of the push until the other device hears of it:
+
+| Users | Pushes per second | Processor | Memory | Upload, p95 | Push, p95 | News, p95 |
+|---|---|---|---|---|---|---|
+| 10 | 2 | 1 % of a core | 12 MB | 26 ms | 15 ms | 15 ms |
+| 50 | 10 | 5 % | 19 MB | 25 ms | 7 ms | 9 ms |
+| 200 | 38 | 19 % | 46 MB | 59 ms | 22 ms | 25 ms |
 - 200 uploads of 8 MB at once take 175 MB of memory. The target is 256 MB.
 
 Acceptance targets for the app. Section 10 has the numbers. All are met but for the frames that save, and the ink delay in a real window is not measured:

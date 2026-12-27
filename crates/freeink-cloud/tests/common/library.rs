@@ -5,6 +5,7 @@ use super::disk::{Disk, files_of};
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, LocalNote, Position, Record};
 use freeink_sync::content::{Common, Reader};
+use freeink_sync::crypto::Key;
 use freeink_sync::files::FileRef;
 use freeink_sync::merge::same;
 use freeink_sync::wire::{Digest, MANIFEST};
@@ -74,6 +75,21 @@ impl State {
         match part {
             MANIFEST => Some(&note.manifest),
             part => note.pages.get(&part),
+        }
+    }
+
+    /// The user turns the cloud off, and on again with another account.
+    pub fn change_account(&mut self, key: &Key) {
+        self.records.clear();
+        self.synced.clear();
+        self.refs.clear();
+        self.staged.clear();
+        self.position = Position::default();
+        let notes = self.notes.iter();
+        let all = notes.map(|(id, n)| (*id, n.pages.keys().copied().chain([MANIFEST]).collect()));
+        self.changed = all.collect();
+        if let Some(disk) = &mut self.disk {
+            disk.change_account(key);
         }
     }
 

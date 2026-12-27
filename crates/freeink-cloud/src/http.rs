@@ -8,8 +8,8 @@ use watch::{has_backup, ready, write_down};
 use crate::accounts::Caller;
 use crate::limits::{self, Busy, Who};
 use crate::news::WAIT;
-use crate::objects::{free_space, name};
-use crate::{Cloud, Fault};
+use crate::objects::name;
+use crate::{Cloud, Fault, RESERVE};
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{
@@ -39,8 +39,6 @@ const FIRST_MESSAGE: usize = 16 * 1024;
 /// take. How long an answer takes does not matter.
 const PATIENCE: Duration = Duration::from_secs(30);
 const MESSAGE_TIME: Duration = Duration::from_secs(5 * 60);
-/// Below this, only the database may still grow. Below half of it, only by what makes room.
-const RESERVE: u64 = 512 * 1024 * 1024;
 const PIECE: usize = 64 * 1024;
 
 type App = State<Arc<Cloud>>;
@@ -337,7 +335,7 @@ async fn changes(State(cloud): App, caller: Caller, Query(ask): Query<After>) ->
 async fn push(State(cloud): App, caller: Caller, Message(push): Message<Push>) -> Answer {
     answer_to(caller, cloud, move |c, caller| {
         let makes_room = push.parts.iter().all(|p| p.body.is_empty());
-        if !makes_room && free_space(&c.config.data).is_some_and(|free| free < RESERVE / 2) {
+        if !makes_room && c.has_less_than(RESERVE / 2) {
             return Err(Fault::Broken("the disk is full".into()));
         }
         c.push(caller, &push)
@@ -459,7 +457,7 @@ async fn put_object(
     }
     let begin = work_for(caller.clone(), cloud.clone(), move |c, caller| {
         c.check_quota(caller, hash, size)?;
-        if free_space(&c.config.data).is_some_and(|free| free < RESERVE) {
+        if c.has_less_than(RESERVE) {
             return Err(Fault::Broken("the disk is full".into()));
         }
         let path = c.new_file();

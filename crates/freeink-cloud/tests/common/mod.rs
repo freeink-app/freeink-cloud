@@ -43,6 +43,7 @@ impl Drop for Folder {
 pub fn config(data: &Path) -> Config {
     let mut config = Config::read(|name| match name {
         "FREEINK_DATA" => Some(data.to_string_lossy().into()),
+        "FREEINK_QUOTA_MB" => Some("100".into()), // the disk of a test may be small
         _ => None,
     });
     let config = config.as_mut().unwrap();
