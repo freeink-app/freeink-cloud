@@ -197,6 +197,19 @@ impl Cloud {
         Ok(caller)
     }
 
+    /// For a request that took long.
+    pub fn is_signed_in(&self, caller: &Caller) -> Result<(), Fault> {
+        let sql = "SELECT 1 FROM sessions WHERE id = ?1 AND account = ?2";
+        let ids = [caller.session, caller.account];
+        let is_there = self
+            .db
+            .read(|tx| Ok(tx.prepare_cached(sql)?.exists(ids)?))?;
+        let message = "Sign in again";
+        is_there
+            .then_some(())
+            .ok_or(Fault::Say(Problem::SignIn, message))
+    }
+
     pub fn account(&self, caller: &Caller) -> Result<Account, Fault> {
         self.db.read(|tx| {
             let mut sessions = tx.prepare(

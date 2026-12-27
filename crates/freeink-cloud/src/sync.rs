@@ -146,7 +146,7 @@ impl Cloud {
     pub fn push(&self, caller: &Caller, push: &Push) -> Result<Pushed, Fault> {
         check(push)?;
         let account = caller.account;
-        self.db.write(|tx| {
+        let pushed = self.db.write(|tx| {
             // The client did not hear the answer and asks again. Some of the revisions may have
             // left the history since, but all of them were here.
             let sql =
@@ -255,7 +255,11 @@ impl Cloud {
                 .execute(params![account, push.note, seq, deleted])?;
             }
             Ok(Pushed { seq })
-        })
+        })?;
+        self.news.tell(account);
+        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        recent.insert((account, push.note), now());
+        Ok(pushed)
     }
 
     /// Which objects a client still has to upload. The others stay for some days, also if nothing

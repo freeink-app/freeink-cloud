@@ -1,13 +1,14 @@
-//! What the server allows, refuses, keeps and deletes.
+//! What the server allows and refuses, and whom it tells what.
 
 mod common;
 
 use axum::body::{Body, Bytes};
 use common::user::{DAY, User, deleted, json, proof, refused};
 use common::{Folder, Server, config};
-use freeink_cloud::{Cloud, backup, now};
+use freeink_cloud::news::PLACES;
+use freeink_cloud::{Cloud, now};
 use freeink_sync::Error;
-use freeink_sync::api::Secret;
+use freeink_sync::api::{Api, Secret};
 use freeink_sync::wire::*;
 use futures_util::stream;
 use std::collections::BTreeSet;
@@ -303,209 +304,83 @@ fn long_lists_come_in_pieces_that_do_not_cut_a_push() {
 }
 
 #[test]
-fn history_gets_thinner_and_keeps_what_was_good() {
+fn news_come_at_once_to_those_who_wait() {
     let folder = Folder::new();
     let server = Server::new(&folder);
-    let mut ann = User::new(&server, "ann");
+    let (mut ann, mut bob) = (User::new(&server, "ann"), User::new(&server, "bob"));
     let [note, page] = [1, 2].map(Uuid::from_u128);
-    let time = |cloud: &Cloud, sql: &str, value: i64| {
-        cloud.db.write(|tx| Ok(tx.execute(sql, [value])?)).unwrap();
+    ann.write(note, page, "one");
+    let token = ann.api.token.clone().unwrap();
+    let second = ann.api.token.clone();
+    let mut second = Api::new(&server, second);
+    let time = |ask: &mut dyn FnMut() -> Changes| {
+        let begin = std::time::Instant::now();
+        (ask(), begin.elapsed().as_secs_f64())
     };
-    // One version every 20 minutes for 100 days would take long, so the times are set afterwards.
-    for n in 0..60 {
-        ann.write(note, page, &format!("version {n}"));
-    }
-    let begin = (now() / DAY - 10) * DAY;
-    let sql = "UPDATE revisions SET until = ?1 + seq * 1200 WHERE until IS NOT NULL";
-    time(&server.cloud, sql, begin);
-    time(
-        &server.cloud,
-        "UPDATE sessions SET used = ?1",
-        begin + 500 * DAY,
-    );
-    let digest = ann.api.changes(0).unwrap().digest;
-    let kept = |ann: &mut User, after: i64| {
-        server.cloud.upkeep(begin + after).unwrap();
-        assert_eq!(ann.api.changes(0).unwrap().digest, digest);
-        ann.history(note, page)
-    };
-    // 59 versions were replaced within 20 hours, three in each hour.
-    assert_eq!(kept(&mut ann, DAY).len(), 60);
-    let hourly = kept(&mut ann, 2 * DAY);
-    assert_eq!(hourly.len(), 21);
-    assert_eq!(hourly[..3], ["version 59", "version 58", "version 55"]);
-    assert_eq!(kept(&mut ann, 9 * DAY), ["version 59", "version 58"]);
+    // What is new already, and a time that is over.
+    let (changes, seconds) = time(&mut || second.wait_for_changes(0, 20).unwrap());
+    assert!(changes.seq == 1 && seconds < 1.0);
+    let (changes, seconds) = time(&mut || second.wait_for_changes(1, 1).unwrap());
+    assert!(changes.seq == 1 && changes.parts.is_empty() && (1.0..2.0).contains(&seconds));
 
-    // The newest version was fine for a year. Today somebody deletes all of it.
-    let year = begin + 365 * DAY;
-    assert_eq!(kept(&mut ann, 365 * DAY), ["version 59"]);
-    ann.write(note, page, "damaged");
-    time(
-        &server.cloud,
-        "UPDATE revisions SET until = ?1 WHERE until IS NOT NULL",
-        year,
-    );
-    server.cloud.upkeep(year + 80 * DAY).unwrap();
-    assert_eq!(ann.history(note, page), ["damaged", "version 59"]);
-    server.cloud.upkeep(year + 91 * DAY).unwrap();
-    assert_eq!(ann.history(note, page), ["damaged"]);
-    // What no version needs goes, too.
-    server.cloud.upkeep(year + 100 * DAY).unwrap();
-    assert_eq!(ann.api.account().unwrap().bytes, 7);
-    assert_eq!(backup::check(&server.cloud.config).unwrap(), 0);
-}
-
-#[test]
-fn a_large_word_file_has_a_shorter_history() {
-    let folder = Folder::new();
-    let server = Server::new(&folder);
-    let mut ann = User::new(&server, "ann");
-    let [large, small, gone] = [1, 2, 3].map(Uuid::from_u128);
-    let begin = (now() / DAY - 100) * DAY;
-    // The small one has a large picture, but always the same.
-    let picture = ann.part(MANIFEST, &"p".repeat(1_100_000)).body;
-    // Every 12 hours for 30 days, always another file.
-    for n in 0..60 {
-        for (note, size) in [(large, 1_100_000), (small, 1000), (gone, 1_100_000)] {
-            let file = ann.part(MANIFEST, &format!("{note} {n} {}", "x".repeat(size)));
-            let mut part = ann.part(MANIFEST, &format!("{note} {n}"));
-            part.files = file.body;
-            if note == small {
-                part.files.extend(&picture);
-            }
-            ann.push(note, vec![part]).unwrap();
+    let waiting = |count: usize| {
+        let begin = std::time::Instant::now();
+        while server.cloud.news.count() != count {
+            assert!(begin.elapsed().as_secs() < 10, "{count} do not wait");
         }
-    }
-    ann.push(gone, vec![deleted(MANIFEST)]).unwrap();
-    let set = |sql: &str| {
-        let sql = |tx: &rusqlite::Transaction| Ok(tx.execute(sql, [begin])?);
-        server.cloud.db.write(sql).unwrap();
     };
-    // Three pushes for each version, and the first was replaced after 12 hours.
-    set("UPDATE revisions SET until = ?1 + (seq + 2) / 3 * 43200 WHERE until IS NOT NULL");
-    set("UPDATE notes SET deleted = ?1 + 30 * 86400 WHERE deleted IS NOT NULL");
-    set("UPDATE sessions SET used = ?1 + 500 * 86400");
-    let mut kept = |days: i64| {
-        server.cloud.upkeep(begin + days * DAY + 1).unwrap();
-        [large, small, gone].map(|note| ann.api.history(note, MANIFEST).unwrap().len())
+    let wait = |token: &str| {
+        let mut api = Api::new(&server, Some(token.to_string()));
+        time(&mut || api.wait_for_changes(1, 20).unwrap())
     };
-    // Of the large one: what is there, what was until today, and one of each of 14 days.
-    assert_eq!(kept(30), [16, 38, 33]);
-    assert_eq!(kept(43), [2, 31, 32]);
-    // The last one before it was deleted is there as long as the note can come back.
-    assert_eq!(kept(59), [1, 31, 32]);
-    assert_eq!(kept(61), [1, 31, 1]);
-}
+    std::thread::scope(|scope| {
+        let all: Vec<_> = (0..PLACES).map(|_| scope.spawn(|| wait(&token))).collect();
+        waiting(PLACES);
+        // One more does not have to wait, and somebody else still can.
+        let (changes, seconds) = wait(&token);
+        assert!(changes.seq == 1 && seconds < 1.0);
+        bob.write(note, page, "of Bob");
+        assert_eq!(server.cloud.news.count(), PLACES, "that is nothing to Ann");
+        let begin = std::time::Instant::now();
+        ann.write(note, page, "two");
+        for one in all {
+            let (changes, _) = one.join().unwrap();
+            assert_eq!((changes.seq, changes.parts.len()), (2, 1));
+        }
+        assert!(begin.elapsed().as_secs_f64() < 1.0);
+    });
+    waiting(0);
 
-#[test]
-fn deleted_notes_can_come_back_for_a_month() {
-    let folder = Folder::new();
-    let server = Server::new(&folder);
-    let mut ann = User::new(&server, "ann");
-    let [note, page] = [1, 2].map(Uuid::from_u128);
-    let parts = vec![ann.part(page, "ink"), ann.part(MANIFEST, "title")];
-    ann.push(note, parts).unwrap();
-    ann.push(note, vec![deleted(MANIFEST)]).unwrap();
-    let before = ann.api.changes(0).unwrap();
-    server.cloud.upkeep(now() + 29 * DAY).unwrap();
-    assert_eq!(ann.history(note, page), ["ink"]);
-    assert_eq!(ann.api.history(note, MANIFEST).unwrap().len(), 2);
+    // A device that was signed out meanwhile learns nothing more.
+    let proof = proof("ann");
+    let sign_in = json(&SignIn {
+        user: "ann".into(),
+        proof,
+        device: "stolen".into(),
+    });
+    let (_, answer) = server.send("POST", "/v1/sessions", None, sign_in);
+    let stolen: SignedIn = serde_json::from_slice(&answer).unwrap();
+    std::thread::scope(|scope| {
+        let mut api = Api::new(&server, Some(stolen.token));
+        let ask = scope.spawn(move || api.wait_for_changes(2, 20));
+        waiting(1);
+        let sessions = ann.api.account().unwrap().sessions;
+        let stolen = sessions.iter().find(|s| s.device == "stolen").unwrap();
+        ann.api.end_session(stolen.id).unwrap();
+        ann.write(note, page, "three");
+        refused(ask.join().unwrap(), Problem::SignIn);
+    });
 
-    server.cloud.upkeep(now() + 31 * DAY).unwrap();
-    let after = ann.api.changes(0).unwrap();
-    // A device that was away for so long still learns that the note is deleted.
-    assert_eq!((after.digest, after.parts.len()), (before.digest, 2));
-    assert!(after.parts.iter().all(|p| p.body.is_empty()));
-    assert_eq!(ann.api.account().unwrap().bytes, 0);
-    refused(ann.api.get(Hash::of(b"ink")), Problem::NotFound);
-    let store = &server.cloud.objects;
-    assert!(
-        !store
-            .has(&freeink_cloud::objects::name(1, &Hash::of(b"ink")))
-            .unwrap()
-    );
-
-    // It is edited on that device, and all of it comes back.
-    let parts = vec![ann.part(page, "ink"), ann.part(MANIFEST, "title")];
-    ann.push(note, parts).unwrap();
-    server.cloud.upkeep(now() + 32 * DAY).unwrap();
-    let back = ann.api.note(note).unwrap();
-    assert!(back.iter().all(|p| ann.api.get(p.body[0]).is_ok()));
-}
-
-#[test]
-fn a_full_account_can_make_room_at_once() {
-    let folder = Folder::new();
-    let mut config = config(&folder.0);
-    config.quota = 30;
-    let server = Server::with(config);
-    let mut ann = User::new(&server, "ann");
-    let [note, other, page] = [1, 2, 3].map(Uuid::from_u128);
-    ann.write(note, page, "ten bytes.");
-    ann.write(note, page, "ten others");
-    let shared = ann.part(page, "in both");
-    ann.push(other, vec![shared.clone()]).unwrap();
-    let part = PushPart {
-        rev: Uuid::new_v4(),
-        part: MANIFEST,
-        ..shared
-    };
-    ann.push(note, vec![part]).unwrap();
-    refused(ann.api.put(b"new ink".into()), Problem::QuotaExceeded);
-    let digest = ann.api.changes(0).unwrap().digest;
-    let forget = |ann: &mut User| {
-        let ask = json(&Forget {
-            proof: proof("ann"),
-            notes: vec![note],
-        });
-        let token = ann.api.token.clone();
-        let (status, _) = server.send("POST", "/v1/notes/forget", token.as_deref(), ask);
-        assert_eq!(status, 200);
-        ann.api.account().unwrap().bytes
-    };
-
-    // Of a note that is still there, only old versions go.
-    assert_eq!(forget(&mut ann), 17);
-    assert_eq!(ann.history(note, page), ["ten others"]);
-    assert_eq!(ann.api.changes(0).unwrap().digest, digest);
-    ann.api.put(b"new ink".into()).unwrap(); // and is not taken for an unused one
-    ann.push(note, vec![deleted(MANIFEST)]).unwrap();
-    assert_eq!(forget(&mut ann), 14);
-    let left = ann.api.changes(0).unwrap().parts;
-    assert!(left.iter().all(|p| p.body.is_empty() == (p.note == note)));
-    assert_eq!(ann.history(other, page), ["in both"]);
-    assert_eq!(ann.api.missing(&[Hash::of(b"new ink")]).unwrap(), []);
-    let gone = freeink_cloud::objects::name(1, &Hash::of(b"ten others"));
-    let begin = std::time::Instant::now();
-    while server.cloud.objects.has(&gone).unwrap() {
-        assert!(begin.elapsed().as_secs() < 10, "it is still on the disk");
-    }
-}
-
-#[test]
-fn objects_wait_a_week_for_their_push() {
-    let folder = Folder::new();
-    let server = Server::new(&folder);
-    let mut ann = User::new(&server, "ann");
-    ann.api.put(b"slow".into()).unwrap();
-    server.cloud.upkeep(now() + 6 * DAY).unwrap();
-    assert_eq!(ann.api.missing(&[Hash::of(b"slow")]).unwrap(), []);
-    server.cloud.upkeep(now() + 8 * DAY).unwrap();
-    assert_eq!(
-        ann.api.missing(&[Hash::of(b"slow")]).unwrap(),
-        [Hash::of(b"slow")]
-    );
-    ann.write(Uuid::from_u128(1), MANIFEST, "slow");
-    // The server stopped before it wrote down an object.
-    let stray = freeink_cloud::objects::name(1, &Hash::of(b"stray"));
-    let stray = folder.0.join("objects").join(stray);
-    std::fs::create_dir_all(stray.parent().unwrap()).unwrap();
-    std::fs::write(&stray, "stray").unwrap();
-    server.cloud.upkeep(now()).unwrap();
-    assert!(stray.exists());
-    server.cloud.upkeep(now() + 2 * DAY).unwrap();
-    assert!(!stray.exists());
-    assert_eq!(ann.api.get(Hash::of(b"slow")).unwrap(), b"slow");
+    // The server does not wait for them when it ends.
+    std::thread::scope(|scope| {
+        let mut api = Api::new(&server, Some(token.clone()));
+        let ask = scope.spawn(move || api.wait_for_changes(3, 20).unwrap());
+        waiting(1);
+        server.cloud.news.stop();
+        assert_eq!(ask.join().unwrap().seq, 3);
+        let (_, seconds) = time(&mut || second.wait_for_changes(3, 20).unwrap());
+        assert!(seconds < 1.0);
+    });
 }
 
 #[test]

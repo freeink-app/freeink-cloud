@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod http;
 pub mod limits;
+pub mod news;
 pub mod objects;
 pub mod sync;
 pub mod upkeep;
@@ -14,9 +15,11 @@ use config::Config;
 use db::Db;
 use freeink_sync::wire::{Hash, Problem};
 use objects::Store;
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 /// Why a request was not done.
 #[derive(Debug)]
@@ -60,6 +63,9 @@ pub struct Cloud {
     pub removing: RwLock<()>,
     pub limits: limits::Limits,
     pub metrics: http::Metrics,
+    pub news: news::News,
+    /// When which note of which account was last written, for `thin_recent`.
+    pub recent: Mutex<HashMap<(i64, Uuid), i64>>,
 }
 
 impl Cloud {
@@ -80,6 +86,8 @@ impl Cloud {
             removing: RwLock::default(),
             limits: limits::Limits::default(),
             metrics: http::Metrics::default(),
+            news: news::News::default(),
+            recent: Mutex::default(),
             config,
         })
     }

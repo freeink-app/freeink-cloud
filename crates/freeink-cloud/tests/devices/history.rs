@@ -8,7 +8,7 @@ use freeink_sync::Error;
 use freeink_sync::api::{Api, Http, Request, Secret};
 use freeink_sync::client::{Client, Library};
 use freeink_sync::crypto::Key;
-use freeink_sync::wire::MANIFEST;
+use freeink_sync::wire::{MANIFEST, Problem};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -34,13 +34,20 @@ impl Device {
             return Ok(());
         }
         let version = &versions[n % versions.len()];
-        let old = client.look(&history, version)?;
+        // Whoever looks for hours may find that a version was thinned out.
+        let is_gone =
+            |e: &Error| !nobody_writes && matches!(e, Error::Refused(Problem::NotFound, ..));
+        let old = match client.look(&history, version) {
+            Err(e) if is_gone(&e) => return Ok(()),
+            old => old?,
+        };
         let shown = old.pages.iter().take(looks).map(|page| client.page(page));
         let back = shown.collect::<Result<Vec<_>, _>>();
         let back = back.and_then(|pages| Ok((pages, client.bring_back(&old, "back", 9)?)));
         let (pages, new) = match back {
             Err(Error::TooNew) if is_old => return Ok(()),
             Err(Error::Damaged("no page of this version is left")) => return Ok(()),
+            Err(e) if is_gone(&e) => return Ok(()),
             back => back?,
         };
         let new = shared.0.borrow().notes[&new].clone();

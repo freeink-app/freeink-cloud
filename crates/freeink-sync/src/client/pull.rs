@@ -193,6 +193,11 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                     report.too_new.insert(note);
                     stuck(self.program)
                 }
+                // It took so long that the server has thinned out what was new then.
+                Err(e) if is(&e, Problem::NotFound) && self.has_newer(note, &new)? => {
+                    let again = "Try again".into();
+                    return Err(Error::Refused(Problem::Conflict, again, Vec::new()));
+                }
                 Err(e) if matches!(e, Error::Damaged(_)) || is(&e, Problem::NotFound) => {
                     report.damaged.insert(note);
                     stuck("")
@@ -204,6 +209,13 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             }
         }
         Err(Error::Library("The note changes all the time".into()))
+    }
+
+    /// Whether one of these parts was changed again since.
+    fn has_newer(&mut self, note: Uuid, parts: &[Revision]) -> Result<bool, Error> {
+        let now = self.api.note(note)?;
+        let is_there = |p: &Revision| now.iter().any(|n| n.rev == p.rev);
+        Ok(!parts.iter().all(is_there))
     }
 
     /// After an update: perhaps this version of the program knows more of what is in a note.

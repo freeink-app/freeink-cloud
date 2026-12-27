@@ -26,7 +26,7 @@ cargo install --locked --git https://github.com/freeink-app/freeink-cloud freein
 FREEINK_DATA=/var/lib/freeink-cloud freeink-cloud serve
 ```
 
-Your own proxy must allow bodies of 8 MB, and append the address of the client to `X-Forwarded-For`. Then set `FREEINK_BEHIND_PROXY=1`. Without a proxy it must stay `0`, or anybody can pretend to have another address and guess passwords faster.
+Your own proxy must allow bodies of 8 MB and answers that take 30 seconds (devices wait for news of each other that way, and most proxies allow 60), and append the address of the client to `X-Forwarded-For`. Then set `FREEINK_BEHIND_PROXY=1`. Without a proxy it must stay `0`, or anybody can pretend to have another address and guess passwords faster.
 
 ## Accounts
 
@@ -41,7 +41,7 @@ freeink-cloud delete <user>          # delete an account and its notes
 
 With Docker, put `docker compose exec server` in front of each. The server may be running.
 
-An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most, because each version is a whole file. So large ones have a shorter history.
+An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most, because each version has all of the text again, and files up to 1 MB are sent as a whole. So versions that need much space stay for a shorter time.
 
 ## Settings
 
@@ -54,7 +54,7 @@ All settings are environment variables. [.env.example](../.env.example) lists th
 | `FREEINK_REGISTRATION` | `invite` | `invite`, `open` or `closed` |
 | `FREEINK_QUOTA_MB` | 2048 | Space of an account, with its history |
 | `FREEINK_BEHIND_PROXY` | 0 | 1 if a proxy tells the address of the client |
-| `FREEINK_KEEP_ALL_HOURS` | 24 | How long every replaced version stays |
+| `FREEINK_KEEP_ALL_HOURS` | 24 | How long one of every 5 minutes stays. In the first hour, all replaced versions do. Before 0.3.0, all did for this time |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | How long one of each hour stays |
 | `FREEINK_KEEP_DAILY_DAYS` | 90 | How long one of each day stays |
 | `FREEINK_KEEP_LARGE_DAYS` | 14 | How long one of each day stays of versions of a Word file that need more than 1 MB for themselves. They have no hourly ones. Pictures that other versions have, too, do not count |

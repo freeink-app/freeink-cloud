@@ -101,6 +101,9 @@ pub struct ServerInfo {
     pub protocol: [u32; 2],
     pub registration: Registration,
     pub max_object: usize,
+    /// How many seconds `changes` can wait for something new. Older servers do not.
+    #[serde(default)]
+    pub max_wait: u64,
 }
 
 /// How a password becomes keys. The server keeps it for the next device.

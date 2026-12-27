@@ -82,7 +82,9 @@ Pull:
 - It also carries the **era** of the server, a random number that is new after every restore from a backup. The client then compares everything, too. Sequence numbers jump ahead at the same time, so none is used twice.
 - When the server lost a revision that a client has, the client sends it again. If the server went back to an older revision of the same part, that is the common version, and the client's is newer. A digest alone could not tell which one is older.
 - Deleting leaves a **permanent mark**: a revision without content, for the note and for each page. It never expires, so a device that was away for years learns of it instead of bringing the note back.
-- Clients ask at start, on focus, after a push, every 60 s while in use and every 10 min when idle. No open connection is needed.
+- **Clients wait for news**: `changes` with `wait=25` is answered when another device pushes, or after 25 s. It is a usual request, so every proxy knows it, and one that is cut is simply asked again. WebSockets and server-sent events would save some requests, but need code of their own on both sides, and some proxies hold them back.
+- While they wait, the server does not touch the database: a push wakes the requests of its account. At most 20 of one account wait. An open one takes 36 KB of memory (2,000 of them 70 MB, and 0.3 % of one core).
+- A client that hears of a push then looks for changes as always. Without `max_wait` in `GET /v1/server`, the server is older, and the client asks now and then.
 
 Merge, on the client, from common version, local and remote:
 - Added on either side: keep both. Deleted on one side and untouched on the other: delete.
@@ -152,8 +154,10 @@ The server still sees: user name, IP address, device names, number and size of n
 
 ## 8. History, recovery and backup
 
-- Default retention: every revision for 24 h, the last of each hour for 7 days, the last of each day for 90 days, and always the newest.
-- **Versions of a Word file have less if more than 1 MB is only in that one version:** every revision for 24 h, then the last of each day for 14 days. Section 12 says why. When such a note is deleted, its last version stays for 30 days like all others.
+- Default retention: every revision for 1 h, the last of every 5 minutes for 24 h, the last of each hour for 7 days, the last of each day for 90 days, and always the newest.
+- **Versions of a Word file have less if more than 1 MB is only in that one version:** the same for 24 h, then the last of each day for 14 days. Section 12 says why. When such a note is deleted, its last version stays for 30 days like all others.
+- **What was there when something happened stays** for the 90 days: when a page or the note was deleted, or when two devices were in conflict. That is the newest revision of every part at that moment, and the version that lost.
+- The first hour is for slow devices, too: they may still fetch what they heard of. Notes that were written lately are thinned out every 10 minutes, all others once a day. Their objects go at the same time. An hour of steady writing, sent every 5 s, takes about 90 MB at first and 2 MB an hour later.
 - They count from when a revision was **replaced**, not from when it was made. Otherwise a page that was fine for a year and is damaged today would lose its good version tomorrow.
 - Deleted notes can be restored for 30 days. All periods are configurable.
 - **Deleting for good** (`POST /v1/notes/forget`) does at once what would happen later: a deleted note loses all content, and any other note its old versions. The space is free with the answer. Backups still have the content until they expire.
@@ -161,7 +165,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - A version is everything that one push left behind. The server thins out each page for itself, so an old version may lack the exact revision of a page. Then the page is the one before it, or else the one after. Pages that are gone altogether are counted, and the user is told.
 - What lost a conflict is a version, too. It says on which device it was, and that the note does not have it.
 - Looking at the history needs one request for each page, and the list of deleted notes one for each note that was ever deleted. The client can do that with the server of stage 1.
-- An object is removed when no revision needs it and it is older than 7 days, so uploads in progress are safe.
+- An object goes with the last revision that needs it. One that no revision ever needed goes after 7 days, so uploads in progress are safe.
 
 Backups do not depend on sync:
 - The daily local copies stay as they are.
@@ -269,7 +273,7 @@ Measured in the app (release build without a window, this Mac, frames of 1420 ×
 - Logs: route name, status, duration, bytes, request id. Never names, tokens, hashes, bodies or IP addresses.
 
 Measured with synthetic ink: a page of 300 strokes is 472 KB of JSON and 131 KB compressed. One stroke is about 0.5 KB.
-- So a push waits 30 s after the last save, or 2 min during steady writing. Word files wait until closed, or an hour.
+- So a push first waited 30 s after the last save, or 2 min during steady writing. That felt slow on two real computers. Now it is about 1 s if the server can wait for news, and the server thins out earlier instead (section 8). Word files wait until closed, or an hour.
 - Sending only changed items would save more, but adds a second path. Decide after measuring real use.
 
 Acceptance targets for the server, measured on this Mac (release build, disk flushed for every push, each push with 130 KB of upload before it):
@@ -284,7 +288,7 @@ Acceptance targets for the server, measured on this Mac (release build, disk flu
 
 Acceptance targets for the app. Section 10 has the numbers. All are met but for the frames that save, and the ink delay in a real window is not measured:
 - Cloud off: no difference in `bench/run.mjs`. Cloud on: frame times and ink delay within its normal variation.
-- At most 40 MB more memory and one core while uploading, one request per 10 min when idle (the simulator checks that a look without changes is one request).
+- At most 40 MB more memory and one core while uploading, one request per 25 s when idle, which waits at the server (the simulator checks that a look without changes is one request).
 
 ## 12. Operations, cost, license
 
@@ -354,7 +358,7 @@ License (FreeInk is MIT, and you are its only human committer):
 4. **AGPL-3.0 for the server, MIT for `freeink-sync`.** Recommended. Cost: server code cannot move into the app. All MIT is the easy alternative.
 5. **User name and recovery code, no email, registration by invitation.** Recommended. Cost: no way to contact users about incidents, so a public launch probably adds an optional email.
 6. **Permanent page ids and content-based item ids in FreeInk (Stage 2).** Needed for safe sync. It writes an existing optional field. Older versions still open these notes.
-7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable. Changed on 2026-12-27: 24 h and 14 days for versions of Word files that need more than 1 MB for themselves.
+7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable. Also changed on 2026-12-27: within the 24 h, every version stays for 1 h only, then one of every 5 minutes. Changed on 2026-12-27: 24 h and 14 days for versions of Word files that need more than 1 MB for themselves.
 
 ## 14. After approval
 
@@ -384,4 +388,6 @@ The sections above are up to date. These are the places where they differ from w
 - Section 4: a note keeps its pages when two devices together deleted all of them. Before, such a note had none, and FreeInk 1.17.0 ends when it is open.
 - Section 8: versions of Word files that need much space have a shorter history (decision 7).
 - Section 3: large Word files are cut where their pictures are, and versions share the pieces. The first format sent them as a whole.
+- Section 4: clients wait for news at the server. The plan was to ask every minute.
+- Section 8: versions get fewer after an hour already, because there are more of them now. What was there at a deletion or a conflict is not thinned out.
 - Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.
