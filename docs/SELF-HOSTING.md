@@ -91,7 +91,7 @@ docker volume rm freeink-try
 
 **9. Follow the releases,** see [Upgrade](#upgrade).
 
-**If the computer is gone:** do steps 2, 3 and 5 on a new one with the old `.env`, and before step 6 `docker compose run --rm server restore s3://<bucket>/freeink`. Then everybody signs in again.
+**If the computer is gone:** do steps 2, 3 and 5 on a new one with the old `.env`, and before step 6 `docker compose run --rm server restore s3://<bucket>/freeink`. If you forget that, nothing is lost: the empty server does not write over the backup. Stop it with `docker compose --profile tls down`, remove its empty volume with `docker volume rm freeink-cloud_data`, and restore. Then everybody signs in again.
 
 ## Accounts
 
@@ -153,6 +153,8 @@ freeink-cloud backup s3://bucket/freeink
 - Every copy of the last two days stays, and one of each day before, for 35 days.
 - Everything in it is encrypted but the user names, device names, sizes and times. It has no sessions, so it opens no account.
 - Give the backup a key of its own that cannot delete, if your company offers it. The server then says in the log that old backups could not be removed, and all is well. Remove old files with a rule of the bucket, but **never files under `objects/`**: an old one may be needed by the newest backup.
+- It has one version of every 5 minutes of a page, and not each of the last hour.
+- **One place for one server.** A server refuses to write into the backup of another one, such as the one that it replaces. Restore that one first.
 - A backup that fails is tried again after an hour. If objects are missing or damaged on the server, the backup has everything else, and says that it is not complete.
 
 The server looks at every object in its data folder once a week, and fetches one that is missing or damaged from the backup. `freeink-cloud check` does the same at once. `freeink-cloud check <place>` reads a whole backup and tells what it lacks. Still, try to restore one now and then: a backup that was never tried is none.

@@ -43,6 +43,7 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
     let access = |tx: &rusqlite::Transaction| -> Result<(), freeink_cloud::Fault> {
         let none: i64 = tx.query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))?;
         assert_eq!(none, 0, "a stolen backup must not open an account");
+        assert!(!tx.prepare("PRAGMA foreign_key_check")?.exists([])?);
         Ok(())
     };
     restored.cloud.db.read(access).unwrap();
@@ -55,12 +56,12 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
     let mut api = restored.api();
     api.token = Some(serde_json::from_slice::<SignedIn>(&answer).unwrap().token);
     let mut ann = User { api, seen: 0 };
-    assert_eq!(ann.history(note, page), ["new", "old"]);
+    assert_eq!(ann.history(note, page), ["new"], "one of 5 minutes");
     let changes = ann.api.changes(0).unwrap();
     assert_eq!(changes.parts.len(), 1);
     assert_eq!(changes.digest.0, changes.parts[0].rev);
     assert!(changes.seq > 1 << 40, "numbers are never used twice");
-    assert_eq!(ann.api.account().unwrap().bytes, space(2, 4));
+    assert_eq!(ann.api.account().unwrap().bytes, space(1, 2));
 
     // An older copy by its name.
     assert_eq!(
@@ -104,12 +105,12 @@ fn old_backups_go_and_take_their_objects_with_them() {
         "all of two days and one or two of the third: {left}"
     );
     assert!(object(b"unused").exists(), "an old copy may need it");
-    let sql = "UPDATE removed SET at = at - ?1";
-    server
-        .cloud
-        .db
-        .write(|tx| Ok(tx.execute(sql, [12 * DAY])?))
-        .unwrap();
+    let later = |tx: &rusqlite::Transaction| {
+        tx.execute("UPDATE removed SET at = at - ?1", [12 * DAY])?;
+        let sql = "UPDATE done SET at = at - ?1 WHERE name LIKE 'tidy %'";
+        Ok(tx.execute(sql, [12 * DAY])?)
+    };
+    server.cloud.db.write(later).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     // A key that cannot delete is the best one for a backup.
     #[cfg(unix)]
@@ -129,6 +130,77 @@ fn old_backups_go_and_take_their_objects_with_them() {
     backup::backup(&config, &to.to_string_lossy()).unwrap();
     assert!(!object(b"unused").exists());
     assert!(object(b"kept").exists());
+    // It is not asked for again and again. There may be a million of them.
+    std::fs::write(object(b"unused"), "").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    backup::backup(&config, &to.to_string_lossy()).unwrap();
+    assert!(object(b"unused").exists());
+}
+
+#[test]
+fn a_backup_has_one_version_of_5_minutes_and_everything_that_they_need() {
+    let folder = Folder::new();
+    let place = folder.0.join("backup");
+    let to = place.to_string_lossy().to_string();
+    let config = |name: &str| config(&folder.0.join(name));
+    let server = Server::with(config("first"));
+    let mut ann = User::new(&server, "ann");
+    let [note, page] = [1, 2].map(Uuid::from_u128);
+    for n in 0..60 {
+        ann.write(note, page, &format!("version {n}"));
+    }
+    ann.api.put(b"not sent yet".into()).unwrap();
+    let set = |sql: &str, value: i64| {
+        let sql = |tx: &rusqlite::Transaction| Ok(tx.execute(sql, [value])?);
+        server.cloud.db.write(sql).unwrap();
+    };
+    let block = now() / 300 * 300 - 600;
+    let sql = "UPDATE revisions SET until = ?1 + seq WHERE until IS NOT NULL";
+    set(sql, block);
+    let backup = || {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let done = backup::backup(&config("first"), &to).unwrap();
+        (done.new, done.name)
+    };
+    let (new, name) = backup();
+    assert_eq!(new, 3, "the newest, the one before, and an upload");
+    // What was left out may be needed later. And the clock was wrong at the last backup.
+    let wrong = format!("db/{}.db", now() + DAY / 2);
+    std::fs::rename(place.join(name), place.join(wrong)).unwrap();
+    set(
+        "UPDATE done SET at = at + ?1 WHERE name LIKE 'last %'",
+        DAY / 2,
+    );
+    ann.write(note, page, "version 7");
+    ann.write(note, MANIFEST, "not sent yet");
+    set("UPDATE objects SET added = added - ?1", DAY);
+    assert_eq!(backup().0, 1);
+    let copy = std::fs::read_dir(place.join("db")).unwrap();
+    let copy = copy.map(|copy| copy.unwrap().file_name().into_string().unwrap());
+    let copy = format!("db/{}", copy.min().unwrap());
+    let missing = backup::restore(&config("second"), &to, Some(&copy)).unwrap();
+    assert_eq!(missing, 0);
+    // A new disk for the backups is empty.
+    std::fs::remove_dir_all(&place).unwrap();
+    assert_eq!(backup().0, 4);
+}
+
+#[test]
+fn a_new_server_does_not_write_over_the_backup_of_another_one() {
+    let folder = Folder::new();
+    let to = folder.0.join("backup").to_string_lossy().to_string();
+    let config = |name: &str| config(&folder.0.join(name));
+    let server = Server::with(config("first"));
+    User::new(&server, "ann").write(Uuid::from_u128(1), MANIFEST, "note");
+    backup::backup(&config("first"), &to).unwrap();
+    // The computer is gone, and somebody starts a new one before the backup is back.
+    drop(Server::with(config("empty")));
+    let refused = backup::backup(&config("empty"), &to).err().unwrap();
+    assert!(refused.to_string().contains("another server"), "{refused}");
+    assert_eq!(backup::restore(&config("second"), &to, None).unwrap(), 0);
+    assert_eq!(repair::check(&config("second"), None).unwrap(), []);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    backup::backup(&config("second"), &to).unwrap();
 }
 
 #[test]
@@ -171,7 +243,7 @@ fn a_damaged_object_does_not_stop_a_backup() {
 }
 
 #[test]
-fn a_backup_that_fails_is_tried_again_after_an_hour() {
+fn a_job_that_fails_is_tried_again_after_an_hour() {
     let folder = Folder::new();
     let mut config = config(&folder.0.join("data"));
     let to = folder.0.join("disk/backup");
@@ -190,6 +262,17 @@ fn a_backup_that_fails_is_tried_again_after_an_hour() {
     assert_eq!(copies(), 1);
     server.cloud.take_care(begin + 3 * 60 * 60).unwrap();
     assert_eq!(copies(), 1, "the next one is due in a day");
+
+    let is_done = |at| server.cloud.db.was_done("upkeep", 60, at).unwrap();
+    let day = begin + DAY + 1;
+    let objects = folder.0.join("data/objects");
+    User::new(&server, "ann");
+    let _ = std::fs::remove_dir_all(&objects);
+    std::fs::write(&objects, "").unwrap();
+    assert!(server.cloud.take_care(day).is_err());
+    std::fs::remove_file(&objects).unwrap();
+    server.cloud.take_care(day + 60 * 60 + 1).unwrap();
+    assert!(!is_done(day) && is_done(day + 60 * 60 + 1));
 }
 
 #[test]

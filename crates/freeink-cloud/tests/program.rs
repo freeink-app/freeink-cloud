@@ -270,7 +270,7 @@ fn a_server_is_killed_backed_up_and_restored() {
         titles(&other),
         ["After the backup", "Physics notes", "While away"]
     );
-    place.done("new", &["quota", "ann", "0"]);
+    place.done("new", &["quota", "Ann", "0"]);
     write_note(&other, "Too much", "x");
     let full = sync(&mut other, &mut api, &access.key).unwrap();
     assert!(matches!(
@@ -280,12 +280,9 @@ fn a_server_is_killed_backed_up_and_restored() {
     assert_eq!(titles(&other).len(), 4, "the note stays here");
     let warning = place.run("new", &["accounts"]).stderr;
     assert!(String::from_utf8_lossy(&warning).contains("no complete backup"));
-    place.done("new", &["delete", "ann"]);
+    place.done("new", &["delete", "Ann"]);
     assert!(api.account().is_err());
-    let left = std::fs::read_dir(place.folder.0.join("new/objects/1"))
-        .unwrap()
-        .count();
-    assert_eq!(left, 0);
+    assert!(!place.folder.0.join("new/objects/1").exists());
 }
 
 fn copy(from: &Path, to: &Path) {

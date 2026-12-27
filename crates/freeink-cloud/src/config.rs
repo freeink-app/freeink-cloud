@@ -1,10 +1,10 @@
 //! The settings, all from the environment. `.env.example` lists them.
 
+use crate::DAY;
 use freeink_sync::wire::Registration;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-
-const DAY: i64 = 24 * 60 * 60;
+use uuid::Uuid;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -96,8 +96,14 @@ impl Config {
         })
     }
 
-    /// Uploads that are not complete yet.
+    /// Files that are not complete yet. What is left there goes when the server starts.
     pub fn incoming(&self) -> PathBuf {
         self.data.join("incoming")
+    }
+
+    /// A new name in that folder.
+    pub fn new_file(&self) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(self.incoming())?;
+        Ok(self.incoming().join(Uuid::new_v4().to_string()))
     }
 }

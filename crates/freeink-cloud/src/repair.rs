@@ -47,9 +47,7 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
         }
     }
     let objects = Store::open(&config.objects)?;
-    let file = config
-        .data
-        .join(format!("check-{}.tmp", uuid::Uuid::new_v4()));
+    let file = config.new_file()?;
     let from_backup = |account, hash: &Hash| -> Result<_, Fault> {
         let Some(place) = &config.backup_to else {
             return Ok(None);
@@ -99,9 +97,7 @@ pub fn check_backup(config: &Config, place: &str) -> Result<u64, Fault> {
     let copies = copies(&place)?;
     let missing = || Fault::Broken("there is no backup".into());
     let (_, copy) = copies.last().ok_or_else(missing)?;
-    let file = config
-        .data
-        .join(format!("check-{}.tmp", uuid::Uuid::new_v4()));
+    let file = config.new_file()?;
     let look = || {
         save(place.get(copy)?.ok_or_else(missing)?, &file)?;
         let mut bad = 0;

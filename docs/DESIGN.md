@@ -173,6 +173,8 @@ The server still sees: user name, IP address, device names, number and size of n
 Backups do not depend on sync:
 - The daily local copies stay as they are.
 - `freeink-cloud backup` writes a consistent database copy, then copies new objects to a second place with other credentials. Deletions there wait 35 days.
+- A backup leaves out what the server itself drops within the hour: of a page that somebody writes on, it takes one version of every 5 minutes. With all of them, an hour of steady writing would put 720 objects there instead of 12, for 35 days.
+- A server knows its own backups. A new one that finds those of another server in its place writes nothing, and `/health/backup` says so. Otherwise an empty copy would be the newest one, and the good ones would go after some weeks.
 - One damaged object does not stop a backup. It counts as not complete, says so in the log and at `/health/backup`, and gets the object as soon as it is there again.
 - Targets for the official service: lose at most 1 h of server data, be back within 2 h.
 - After a restore, the era differs, and clients send again what the server lacks. So a server must be set back with `restore`, or with `repair` if there is only an old copy of its disk.

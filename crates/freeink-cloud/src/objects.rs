@@ -179,6 +179,17 @@ impl Store {
         }
     }
 
+    /// Everything that begins with `folder/`.
+    pub fn remove_all(&self, folder: &str) -> io::Result<()> {
+        match self {
+            Self::Folder(root) => match fs::remove_dir_all(root.join(folder)) {
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+                removed => removed,
+            },
+            Self::S3(_) => self.list(folder, &mut |name, _| self.remove(name)),
+        }
+    }
+
     /// Calls `with` for every name that begins with `folder/`, and tells when it was written, in
     /// seconds since 1970.
     pub fn list(
@@ -206,7 +217,6 @@ fn walk(
         let file = file?;
         if file.file_type()?.is_dir() {
             walk(root, &file.path(), with)?;
-            let _ = fs::remove_dir(file.path()); // only if it is empty
             continue;
         }
         let at = match file.metadata().and_then(|m| m.modified()) {
