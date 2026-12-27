@@ -4,18 +4,21 @@
 //! so one that is there is complete.
 
 use crate::config::Config;
+use crate::db::{self, Db};
 use crate::objects::{Store, name};
-use crate::{Fault, db, now};
-use freeink_sync::wire::{Digest, Hash};
+use crate::{Fault, now};
+use freeink_sync::wire::{Digest, Hash, MAX_OBJECT};
 use rusqlite::{Connection, params};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 
 /// Objects from so long before the last backup are copied again, if they are missing.
 const OVERLAP: i64 = 60 * 60;
 const DAY: i64 = 24 * 60 * 60;
+/// When the last backup was written that lacks nothing.
+pub const COMPLETE: &str = "backup complete";
 
 /// The databases of a backup and their times, oldest first.
 fn copies(place: &Store) -> Result<Vec<(i64, String)>, Fault> {
@@ -40,22 +43,46 @@ fn save(mut from: impl io::Read, to: &Path) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Backs up a server that may be running. Returns the name of the copy and the number of objects
-/// that were new.
-pub fn backup(config: &Config, to: &str) -> Result<(String, u64), Fault> {
+/// An object as it was sent. `None` if it is missing or damaged.
+fn read(store: &Store, name: &str, hash: &Hash) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    let read = store.get(name).and_then(|object| match object {
+        Some(object) => object.take(MAX_OBJECT as u64 + 1).read_to_end(&mut bytes),
+        None => Ok(0),
+    });
+    match read {
+        Ok(_) => Ok((Hash::of(&bytes) == *hash).then_some(bytes)),
+        // A bad place on the disk. The network of S3 is bad for all objects, and not for long.
+        Err(_) if matches!(store, Store::Folder(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// What a backup has written.
+pub struct Written {
+    pub name: String,
+    /// The number of objects that were not there before.
+    pub new: u64,
+    /// Objects that are missing or damaged on the server, so the backup does not have them.
+    pub bad: u64,
+}
+
+/// Backs up a server that may be running.
+pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
     let place = Store::open_backup(to)?;
-    let objects = Store::open(&config.objects)?;
     let before = copies(&place)?;
     let last = before.last().map_or(0, |(time, _)| time - OVERLAP);
     let time = now();
+    // The server uses the same database, and may write to it meanwhile.
+    let db = Db::open(&config.data)?;
 
     let copy = config
         .data
         .join(format!("backup-{}.tmp", uuid::Uuid::new_v4()));
-    let write = || -> Result<(String, u64), Fault> {
+    let write = || -> Result<Written, Fault> {
         db::copy_to(&db::open_to_read(&config.data.join(db::FILE))?, &copy)?;
         let conn = Connection::open(&copy)?;
-        let count = copy_objects(config, &conn, &objects, &place, last)?;
+        let (new, bad) = copy_objects(config, &conn, &db, to, &place, last)?;
         // No one needs a way into an account from a backup but its user.
         conn.execute("DELETE FROM sessions", [])?;
         conn.execute("DELETE FROM invites", [])?;
@@ -64,66 +91,84 @@ pub fn backup(config: &Config, to: &str) -> Result<(String, u64), Fault> {
         let name = format!("db/{time}.db");
         File::options().write(true).open(&copy)?.sync_all()?;
         place.put(&name, &copy, false)?;
-        Ok((name, count))
+        Ok(Written { name, new, bad })
     };
     let done = write();
     let _ = fs::remove_file(&copy);
     let done = done?;
-    remove_old(config, &place, before, time)?;
+    // One to another place, by hand, does not count.
+    if config.backup_to.as_deref().is_none_or(|usual| usual == to) {
+        db.set_done("backup", time)?;
+        if done.bad == 0 {
+            db.set_done(COMPLETE, time)?;
+        }
+    }
+    // The key for the backup may not be allowed to delete, and that is good.
+    if let Err(e) = remove_old(config, &place, before, time) {
+        tracing::warn!(why = %e, "old backups could not be removed");
+    }
     Ok(done)
 }
 
+/// Returns how many were new, and how many are missing or damaged. Those are tried again the next
+/// time: perhaps somebody has brought them back.
 fn copy_objects(
     config: &Config,
     conn: &Connection,
-    objects: &Store,
+    db: &Db,
+    to: &str,
     place: &Store,
     since: i64,
-) -> Result<u64, Fault> {
-    let mut count = 0;
-    let mut stmt = conn.prepare("SELECT account, hash FROM objects WHERE added >= ?1")?;
-    let new = stmt.query_map([since], |r| Ok((r.get(0)?, Hash(r.get(1)?))))?;
+) -> Result<(u64, u64), Fault> {
+    let objects = Store::open(&config.objects)?;
+    let (mut new, mut bad) = (0, 0);
+    let skipped = format!("skipped for {to}: ");
+    let mut stmt = conn.prepare(
+        "SELECT account, hash, name FROM objects
+         LEFT JOIN done ON name = ?2 || account || ' ' || lower(hex(hash))
+         WHERE added >= ?1 OR name IS NOT NULL",
+    )?;
+    let all = stmt.query_map(params![since, skipped], |r| {
+        Ok((r.get(0)?, Hash(r.get(1)?), r.get(2)?))
+    })?;
     let file = config
         .data
         .join(format!("backup-{}.tmp", uuid::Uuid::new_v4()));
-    for row in new {
-        let (account, hash): (i64, Hash) = row?;
+    for row in all {
+        let (account, hash, before): (i64, Hash, Option<String>) = row?;
         let to = in_backup(account, &hash);
-        if place.has(&to)? {
-            continue;
+        if !place.has(&to)? {
+            let Some(object) = read(&objects, &name(account, &hash), &hash)? else {
+                // Or `upkeep` was faster, and nobody needs it any more.
+                bad += db.write(|tx| {
+                    let sql = "INSERT OR REPLACE INTO done
+                        SELECT ?1 || account || ' ' || lower(hex(hash)), ?2 FROM objects
+                        WHERE account = ?3 AND hash = ?4";
+                    Ok(tx.execute(sql, params![skipped, now(), account, hash.0])?)
+                })? as u64;
+                continue;
+            };
+            let copied = save(&object[..], &file).and_then(|()| place.put(&to, &file, true));
+            let _ = fs::remove_file(&file);
+            copied?;
+            new += 1;
         }
-        let Some(object) = objects.get(&name(account, &hash))? else {
-            // Either `upkeep` was faster, or it is lost. `restore` can deal with both.
-            tracing::warn!(account, "an object is missing");
-            continue;
-        };
-        save(object, &file)?;
-        let copied = match hash_file(&file)? == hash {
-            true => place.put(&to, &file, true),
-            false => Err(io::Error::other(format!("the object {hash} is damaged"))),
-        };
-        let _ = fs::remove_file(&file);
-        copied?;
-        count += 1;
+        if let Some(before) = before {
+            db.write(|tx| Ok(tx.execute("DELETE FROM done WHERE name = ?1", [before])?))?;
+        }
     }
-    Ok(count)
+    Ok((new, bad))
 }
 
-pub fn hash_file(path: &Path) -> io::Result<Hash> {
-    use sha2::Digest as _;
-    struct Hasher(sha2::Sha256);
-    impl io::Write for Hasher {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0.update(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut hasher = Hasher(sha2::Sha256::new());
-    io::copy(&mut File::open(path)?, &mut hasher)?;
-    Ok(Hash(hasher.0.finalize().into()))
+/// Says so if there was no complete backup for too long.
+pub fn is_late(config: &Config, db: &Db) -> Result<Option<String>, Fault> {
+    let late = (2 * DAY).max(2 * config.backup_every);
+    let is_there = db.was_done(COMPLETE, late, now())?;
+    let why = format!(
+        "there was no complete backup in the last {} days",
+        late / DAY
+    );
+    Ok((!is_there).then_some(why))
 }
 
 /// Every copy of the last two days stays, and one of each day before. An object goes when the
@@ -199,14 +244,10 @@ pub fn restore(config: &Config, from: &str, copy: Option<&str>) -> Result<u64, F
         if objects.has(&to)? {
             continue;
         }
-        match place.get(&in_backup(account, &hash))? {
+        match read(&place, &in_backup(account, &hash), &hash)? {
             Some(object) => {
-                save(object, &file)?;
-                if hash_file(&file)? == hash {
-                    objects.put(&to, &file, true)?;
-                } else {
-                    missing.push((account, hash));
-                }
+                save(&object[..], &file)?;
+                objects.put(&to, &file, true)?;
             }
             None => missing.push((account, hash)),
         }
@@ -278,25 +319,14 @@ pub fn check(config: &Config) -> Result<u64, Fault> {
     let objects = Store::open(&config.objects)?;
     let mut stmt = conn.prepare("SELECT account, hash FROM objects")?;
     let all = stmt.query_map([], |r| Ok((r.get(0)?, Hash(r.get(1)?))))?;
-    let file = config
-        .data
-        .join(format!("check-{}.tmp", uuid::Uuid::new_v4()));
     let mut bad = 0;
     for row in all {
         let (account, hash): (i64, Hash) = row?;
         let name = name(account, &hash);
-        let good = match objects.get(&name)? {
-            Some(object) => {
-                save(object, &file)?;
-                hash_file(&file)? == hash
-            }
-            None => false,
-        };
-        if !good {
+        if read(&objects, &name, &hash)?.is_none() {
             println!("{name}");
             bad += 1;
         }
     }
-    let _ = fs::remove_file(file);
     Ok(bad)
 }

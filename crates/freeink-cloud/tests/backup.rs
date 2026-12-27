@@ -20,12 +20,12 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
     ann.write(note, page, "old");
     ann.write(note, page, "new");
     ann.write(note, MANIFEST, "title");
-    let (first, objects) = backup::backup(&config("first"), &to).unwrap();
-    assert_eq!(objects, 3);
+    let first = backup::backup(&config("first"), &to).unwrap();
+    assert_eq!((first.new, first.bad), (3, 0));
     // A second one writes only what is new.
     ann.write(note, page, "newest");
     std::thread::sleep(std::time::Duration::from_millis(1100)); // names are seconds
-    assert_eq!(backup::backup(&config("first"), &to).unwrap().1, 1);
+    assert_eq!(backup::backup(&config("first"), &to).unwrap().new, 1);
 
     let name = |content: &str| {
         let name = freeink_cloud::objects::name(1, &Hash::of(content.as_bytes()));
@@ -64,7 +64,7 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
 
     // An older copy by its name.
     assert_eq!(
-        backup::restore(&config("third"), &to, Some(&first)).unwrap(),
+        backup::restore(&config("third"), &to, Some(&first.name)).unwrap(),
         1
     );
 }
@@ -111,7 +111,82 @@ fn old_backups_go_and_take_their_objects_with_them() {
         .write(|tx| Ok(tx.execute(sql, [12 * DAY])?))
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
+    // A key that cannot delete is the best one for a backup.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let object = object(b"unused");
+        let allow = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(object.parent().unwrap(), mode).unwrap();
+        };
+        allow(0o555);
+        let done = backup::backup(&config, &to.to_string_lossy());
+        allow(0o755);
+        assert_eq!(done.unwrap().bad, 0);
+        assert!(object.exists());
+    }
     backup::backup(&config, &to.to_string_lossy()).unwrap();
     assert!(!object(b"unused").exists());
     assert!(object(b"kept").exists());
+}
+
+#[test]
+fn a_damaged_object_does_not_stop_a_backup() {
+    let folder = Folder::new();
+    let mut config = config(&folder.0.join("data"));
+    let to = folder.0.join("backup");
+    config.backup_to = Some(to.to_string_lossy().into());
+    let server = Server::with(config.clone());
+    let health = || server.send("GET", "/health/backup", None, "").0;
+    let mut ann = User::new(&server, "ann");
+    let place = |content: &str| freeink_cloud::objects::name(1, &Hash::of(content.as_bytes()));
+    for content in ["damaged", "missing", "good"] {
+        ann.write(Uuid::new_v4(), MANIFEST, content);
+    }
+    let object = |content: &str| folder.0.join("data/objects").join(place(content));
+    std::fs::write(object("damaged"), "?").unwrap();
+    std::fs::remove_file(object("missing")).unwrap();
+
+    server.cloud.take_care(now()).unwrap();
+    let copies = || std::fs::read_dir(to.join("db")).map_or(0, |all| all.count());
+    let has = |content: &str| to.join("objects").join(place(content)).exists();
+    assert_eq!(copies(), 1);
+    assert!(has("good") && !has("damaged") && !has("missing"));
+    assert_eq!(health(), 503, "somebody has to know");
+
+    // Long after, both are there again. No object is as old as that.
+    std::fs::write(object("damaged"), "damaged").unwrap();
+    std::fs::create_dir_all(object("missing").parent().unwrap()).unwrap();
+    std::fs::write(object("missing"), "missing").unwrap();
+    let sql = "UPDATE objects SET added = added - ?1";
+    let old = |tx: &rusqlite::Transaction| Ok(tx.execute(sql, [9 * DAY])?);
+    server.cloud.db.write(old).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let done = backup::backup(&config, config.backup_to.as_ref().unwrap()).unwrap();
+    assert_eq!((done.new, done.bad), (2, 0));
+    assert!(has("damaged") && has("missing"));
+    assert_eq!(health(), 200);
+}
+
+#[test]
+fn a_backup_that_fails_is_tried_again_after_an_hour() {
+    let folder = Folder::new();
+    let mut config = config(&folder.0.join("data"));
+    let to = folder.0.join("disk/backup");
+    config.backup_to = Some(to.to_string_lossy().into());
+    let server = Server::with(config);
+    // The other disk is not there.
+    std::fs::write(folder.0.join("disk"), "").unwrap();
+    let begin = now();
+    assert!(server.cloud.take_care(begin).is_err());
+    assert_eq!(server.send("GET", "/health/backup", None, "").0, 503);
+    std::fs::remove_file(folder.0.join("disk")).unwrap();
+    let copies = || std::fs::read_dir(to.join("db")).map_or(0, |all| all.count());
+    server.cloud.take_care(begin + 59 * 60).unwrap();
+    assert_eq!(copies(), 0, "not all the time");
+    server.cloud.take_care(begin + 61 * 60).unwrap();
+    assert_eq!(copies(), 1);
+    server.cloud.take_care(begin + 3 * 60 * 60).unwrap();
+    assert_eq!(copies(), 1, "the next one is due in a day");
 }

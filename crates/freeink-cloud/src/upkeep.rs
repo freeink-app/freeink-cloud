@@ -2,7 +2,7 @@
 
 use crate::accounts::{Caller, SESSION, demand};
 use crate::objects::name;
-use crate::{Cloud, Fault, now};
+use crate::{Cloud, Fault, backup, now};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::collections::BTreeSet;
@@ -18,20 +18,38 @@ const LARGE: i64 = 1 << 20;
 const UNUSED: i64 = 7 * DAY;
 
 impl Cloud {
-    /// Whether a daily job is due. If so, it counts as done from now on.
-    pub fn is_due(&self, job: &str, every: i64, now: i64) -> Result<bool, Fault> {
-        self.db.write(|tx| {
-            let sql = "SELECT at FROM done WHERE name = ?1";
-            let last: Option<i64> = tx.query_row(sql, [job], |r| r.get(0)).optional()?;
-            if last.is_some_and(|at| (now - every..=now).contains(&at)) {
-                return Ok(false);
-            }
-            tx.execute(
-                "INSERT OR REPLACE INTO done VALUES (?1, ?2)",
-                params![job, now],
-            )?;
-            Ok(true)
-        })
+    /// What is due of the daily jobs and backups.
+    pub fn take_care(&self, now: i64) -> Result<(), Fault> {
+        if self.is_due("upkeep", DAY, now)? {
+            self.upkeep(now)?;
+        } else if self.is_due("thin", 10 * 60, now)? {
+            self.thin_recent(now)?;
+        }
+        let Some(place) = &self.config.backup_to else {
+            return Ok(());
+        };
+        // One that fails is tried again soon, also if the server ended meanwhile.
+        if self.db.was_done("backup", self.config.backup_every, now)?
+            || !self.is_due("backup try", 60 * 60, now)?
+        {
+            return Ok(());
+        }
+        let done = backup::backup(&self.config, place)?;
+        tracing::info!(name = done.name, new = done.new, "backup");
+        if done.bad > 0 {
+            let why = "objects are missing or damaged. `freeink-cloud check` names them";
+            tracing::error!(bad = done.bad, why, "the backup is not complete");
+        }
+        Ok(())
+    }
+
+    /// Whether a job is due. If so, it counts as done from now on.
+    fn is_due(&self, job: &str, every: i64, now: i64) -> Result<bool, Fault> {
+        let is_due = !self.db.was_done(job, every, now)?;
+        if is_due {
+            self.db.set_done(job, now)?;
+        }
+        Ok(is_due)
     }
 
     /// Everything that is to be done once a day. `now` is in seconds since 1970.
