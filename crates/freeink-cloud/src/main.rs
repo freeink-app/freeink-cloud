@@ -128,9 +128,15 @@ fn lock(config: &Config) -> Result<File, Fault> {
 }
 
 fn back_up(config: &Config, place: &str) -> Result<(), Fault> {
-    let (name, new) = backup::backup(config, place)?;
-    println!("Wrote {name} and {new} new objects.");
-    Ok(())
+    let done = backup::backup(config, place)?;
+    println!("Wrote {} and {} new objects.", done.name, done.new);
+    match done.bad {
+        0 => Ok(()),
+        bad => Err(Fault::Broken(format!(
+            "{bad} objects are missing or damaged on the server, so the backup is not complete. \
+             `freeink-cloud check` names them"
+        ))),
+    }
 }
 
 fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
@@ -150,7 +156,11 @@ fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
             println!("{user}\t{mb} of {quota} MB\t{used}");
         }
         Ok(())
-    })
+    })?;
+    if let Some(why) = backup::is_late(&cloud.config, &cloud.db)? {
+        eprintln!("Warning: {why}");
+    }
+    Ok(())
 }
 
 #[tokio::main]
@@ -161,6 +171,11 @@ async fn serve(config: Config) -> Result<(), Fault> {
         let listener = TcpListener::bind(bind).await?;
         let app = http::metrics(cloud.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
+    }
+    if cloud.config.backup_to.is_none()
+        && let Some(why) = backup::is_late(&cloud.config, &cloud.db)?
+    {
+        tracing::warn!(why, "FREEINK_BACKUP_TO is not set");
     }
     tokio::spawn(take_care(cloud.clone()));
     let listener = TcpListener::bind(cloud.config.bind).await?;
@@ -207,22 +222,7 @@ async fn take_care(cloud: Arc<Cloud>) {
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
         let cloud = cloud.clone();
-        let done = tokio::task::spawn_blocking(move || {
-            if cloud.is_due("upkeep", 24 * 60 * 60, now())? {
-                cloud.upkeep(now())?;
-            } else if cloud.is_due("thin", 10 * 60, now())? {
-                cloud.thin_recent(now())?;
-            }
-            let Some(place) = &cloud.config.backup_to else {
-                return Ok(());
-            };
-            if cloud.is_due("backup", cloud.config.backup_every, now())? {
-                let (name, new) = backup::backup(&cloud.config, place)?;
-                cloud.is_due("backup complete", 0, now())?;
-                tracing::info!(name, new, "backup");
-            }
-            Ok::<_, Fault>(())
-        });
+        let done = tokio::task::spawn_blocking(move || cloud.take_care(now()));
         if let Ok(Err(e)) = done.await {
             tracing::error!(why = %e, "a daily job failed");
         }

@@ -81,7 +81,8 @@ freeink-cloud backup s3://bucket/freeink
 - It has a copy of the database for each backup and every object once. The first backup takes long, later ones only what is new.
 - Every copy of the last two days stays, and one of each day before, for 35 days.
 - Everything in it is encrypted but the user names, device names, sizes and times. It has no sessions, so it opens no account.
-- Give the backup a key of its own that cannot delete, if your company offers it. Then remove old files with a rule of the bucket.
+- Give the backup a key of its own that cannot delete, if your company offers it. The server then says in the log that old backups could not be removed, and all is well. Remove old files with a rule of the bucket, but **never files under `objects/`**: an old one may be needed by the newest backup.
+- A backup that fails is tried again after an hour. If objects are missing or damaged on the server, the backup has everything else, and says that it is not complete.
 
 `freeink-cloud check` reads every object and tells what is missing or damaged. Try to restore a backup now and then: one that was never tried is none.
 
@@ -120,7 +121,9 @@ To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and
 ## Watch it
 
 - `/health/live` answers when the program runs, and `/health/ready` when database and disk work and at least 512 MB are free. Below that, uploads are refused, so that the database never runs out of room.
-- `/metrics` has requests and times by route, accounts, bytes, free space, and `freeink_last_backup_seconds`. **Set an alarm if that is older than two days.** A backup that fails is in the log, and the next one starts after `FREEINK_BACKUP_HOURS`.
+- `/health/backup` answers with 200 if the last complete backup is younger than two days, and with 503 otherwise.
+- **Set an alarm from outside**, with any service that asks an address every few minutes and writes to you: one for `/health/ready` (the server is down, or its disk is full) and one for `/health/backup`. The addresses are public and tell nothing else.
+- `/metrics` has requests and times by route, accounts, bytes, free space, and `freeink_last_backup_seconds`, for Prometheus.
 - The log is JSON on the standard error. It has routes, status and times, and no names, addresses or content. A user can tell you the `x-request-id` of a failed request. Caddy has no access log unless you add one.
 
 ## What you can see, and must protect

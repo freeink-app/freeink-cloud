@@ -1,7 +1,7 @@
 //! The database: everything but the encrypted objects.
 
 use crate::Fault;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -108,6 +108,19 @@ impl Db {
         let done = work(&tx)?;
         tx.commit()?;
         Ok(done)
+    }
+
+    /// Whether a job was done in the last seconds. If the clock was wrong and it was in the future,
+    /// it was not.
+    pub fn was_done(&self, job: &str, seconds: i64, now: i64) -> Result<bool, Fault> {
+        let sql = "SELECT 1 FROM done WHERE name = ?1 AND at BETWEEN ?2 AND ?3";
+        let ask = params![job, now - seconds, now];
+        self.read(|tx| Ok(tx.prepare_cached(sql)?.exists(ask)?))
+    }
+
+    pub fn set_done(&self, job: &str, at: i64) -> Result<(), Fault> {
+        let sql = "INSERT OR REPLACE INTO done VALUES (?1, ?2)";
+        self.write(|tx| Ok(tx.execute(sql, params![job, at]).map(drop)?))
     }
 
     /// Sees one state of the database, whatever other programs write.

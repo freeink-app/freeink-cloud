@@ -221,6 +221,7 @@ fn a_server_is_killed_backed_up_and_restored() {
     // Nothing that is secret or tells about a note is in the log, or on the disk of the server.
     let log = log + &server.kill();
     assert!(log.contains("POST /v1/push"));
+    assert!(log.contains("FREEINK_BACKUP_TO is not set"));
     let object = std::fs::read_dir(place.folder.0.join("data/objects/1")).unwrap();
     let object = object
         .flat_map(|d| std::fs::read_dir(d.unwrap().path()).unwrap())
@@ -272,6 +273,8 @@ fn a_server_is_killed_backed_up_and_restored() {
         Some(Error::Refused(Problem::QuotaExceeded, ..))
     ));
     assert_eq!(titles(&other).len(), 4, "the note stays here");
+    let warning = place.run("new", &["accounts"]).stderr;
+    assert!(String::from_utf8_lossy(&warning).contains("no complete backup"));
     place.done("new", &["delete", "ann"]);
     assert!(api.account().is_err());
     let left = std::fs::read_dir(place.folder.0.join("new/objects/1"))

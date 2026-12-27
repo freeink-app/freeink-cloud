@@ -4,7 +4,7 @@ use crate::accounts::Caller;
 use crate::limits::Who;
 use crate::news::WAIT;
 use crate::objects::{free_space, name};
-use crate::{Cloud, Fault};
+use crate::{Cloud, Fault, backup};
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{
@@ -163,6 +163,7 @@ pub fn app(cloud: Arc<Cloud>) -> Router {
         .route("/v1/objects/missing", post(missing_objects))
         .route("/health/live", get(async || "ok"))
         .route("/health/ready", get(ready))
+        .route("/health/backup", get(has_backup))
         .layer(DefaultBodyLimit::max(MESSAGE));
     let objects = Router::new().route("/v1/objects/{hash}", put(put_object).get(get_object));
     messages
@@ -424,6 +425,15 @@ async fn ready(State(cloud): App) -> Answer {
     .await
 }
 
+/// For an alarm from outside.
+async fn has_backup(State(cloud): App, _: Stranger) -> Answer {
+    work(cloud, |c| match backup::is_late(&c.config, &c.db)? {
+        Some(why) => Ok((StatusCode::SERVICE_UNAVAILABLE, why).into_response()),
+        None => Ok("ok".into_response()),
+    })
+    .await
+}
+
 /// Counts and times by route and status. No names, addresses or content.
 #[derive(Default)]
 pub struct Metrics(Mutex<BTreeMap<(String, u16), (u64, f64)>>);
@@ -491,10 +501,10 @@ async fn show_metrics(State(cloud): App) -> Answer {
         }
         let sql = "SELECT count(*), coalesce(sum(bytes), 0),
                 (SELECT page_count * page_size FROM pragma_page_count, pragma_page_size),
-                (SELECT coalesce(max(at), 0) FROM done WHERE name = 'backup complete')
+                (SELECT coalesce(max(at), 0) FROM done WHERE name = ?1)
              FROM accounts";
         let numbers: [i64; 4] = c.db.read(|tx| {
-            Ok(tx.query_row(sql, [], |r| {
+            Ok(tx.query_row(sql, [backup::COMPLETE], |r| {
                 Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
             })?)
         })?;

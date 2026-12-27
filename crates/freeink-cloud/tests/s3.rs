@@ -77,7 +77,7 @@ fn a_server_lives_in_a_bucket_and_comes_back_from_one() {
     ann.write(note, page, "old");
     ann.write(note, page, "new");
     let to = format!("{place}/backup");
-    assert_eq!(backup::backup(&server.cloud.config, &to).unwrap().1, 2);
+    assert_eq!(backup::backup(&server.cloud.config, &to).unwrap().new, 2);
     assert_eq!(backup::restore(&config("second"), &to, None).unwrap(), 0);
     assert_eq!(backup::check(&config("second")).unwrap(), 0);
 
