@@ -87,11 +87,20 @@ docker compose run --rm -v freeink-try:/data server check
 docker volume rm freeink-try
 ```
 
+The best proof is a note that somebody reads. Before you remove the volume, start the copy, for this computer only:
+
+```sh
+docker compose run --rm -v freeink-try:/data -p 127.0.0.1:8081:8080 \
+  -e FREEINK_BACKUP_TO= -e FREEINK_REGISTRATION=closed server
+```
+
+**Never leave out `FREEINK_BACKUP_TO=`.** The copy has the same identity as the real server, so it could write into the same backup, and nobody would notice. Sign in with an account that you made for this, in a FreeInk without notes of its own.
+
 **8. Set an alarm** at a service outside of this computer, for the two addresses in [Watch it](#watch-it). Stop the server for some minutes to see that the alarm really comes.
 
 **9. Follow the releases,** see [Upgrade](#upgrade).
 
-**If the computer is gone:** do steps 2, 3 and 5 on a new one with the old `.env`, and before step 6 `docker compose run --rm server restore s3://<bucket>/freeink`. If you forget that, nothing is lost: the empty server does not write over the backup. Stop it with `docker compose --profile tls down`, remove its empty volume with `docker volume rm freeink-cloud_data`, and restore. Then everybody signs in again.
+**If the computer is gone:** do steps 2, 3 and 5 on a new one with the old `.env`, and before step 6 `docker compose run --rm server restore s3://<bucket>/freeink`. If you forget that, nothing is lost: the empty server does not write over the backup. Stop it with `docker compose --profile tls down`, remove its empty volume with `docker volume rm freeink-cloud_data`, and restore. Then everybody signs in again. If the old computer comes back, never start its server again: both would write into one backup.
 
 ## Accounts
 
@@ -156,6 +165,13 @@ freeink-cloud backup s3://bucket/freeink
 - It has one version of every 5 minutes of a page, and not each of the last hour.
 - **One place for one server.** A server refuses to write into the backup of another one, such as the one that it replaces. Restore that one first. If the server cannot verify the owner of an unexpected copy, it stops the backup. Check the disk or bucket and the newest database copy before trying again.
 - A backup that fails is tried again after an hour. If objects are missing or damaged on the server, the backup has everything else, and says that it is not complete.
+
+**A backup at home** needs no company: a small computer with a program that offers a folder as S3, such as [versitygw](https://github.com/versity/versitygw).
+
+- Let only a private network reach it, such as Tailscale or WireGuard. If the server is gone, its new computer has to join that network before it can restore.
+- **The first key of such a program can delete everything**, and whoever breaks into the server has the key. So keep copies where that key does not reach: snapshots of the virtual computer, or a daily copy into a folder that the program does not see. Look now and then whether they are made.
+- versitygw keeps plain files. So the computer at home can restore without the server and without a key: mount the folder that has `db` and `objects` with `-v <folder>:/backup:ro`, and `restore /backup`.
+- When that computer is off, the server goes on and says so in its log every hour. `/health/backup` answers with 503 after two days. When it is back, the next backup needs no help.
 
 The server looks at every object in its data folder once a week, and fetches one that is missing or damaged from the backup. `freeink-cloud check` does the same at once. `freeink-cloud check <place>` reads a whole backup and tells what it lacks. Still, try to restore one now and then: a backup that was never tried is none.
 
