@@ -211,7 +211,8 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         }
         for _ in 0..TRIES {
             match self.pull(&mut report) {
-                Err(e) if is(&e, Problem::Conflict) => continue,
+                // What was new a moment ago is not any more, or is even thinned out already.
+                Err(e) if is(&e, Problem::Conflict) || is(&e, Problem::NotFound) => continue,
                 pulled => pulled?,
             }
             let mut again = false;

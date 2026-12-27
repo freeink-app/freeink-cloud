@@ -20,7 +20,7 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 
 | Request | Session | Body → answer |
 |---|---|---|
-| `GET /v1/server` | no | → `{version, protocol: [oldest, newest], registration: "open"/"invite"/"closed", max_object}` |
+| `GET /v1/server` | no | → `{version, protocol: [oldest, newest], registration: "open"/"invite"/"closed", max_object, max_wait}` |
 | `POST /v1/accounts` | no | `{user, invite?, kdf, password: Lock, recovery: Lock, device}` → `{token, key}` |
 | `POST /v1/kdf` | no | `{user}` → `Kdf`. A user that does not exist gets an answer, too. |
 | `POST /v1/sessions` | no | `{user, proof: Proof, device}` → `{token, key}` |
@@ -28,7 +28,7 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 | `GET /v1/account` | yes | → `{user, bytes, quota, sessions: [{id, device, created, used, current}]}` |
 | `PUT /v1/account/locks` | yes | `{proof, password?: [Kdf, Lock], recovery?: Lock, end_other_sessions?}` → `null` |
 | `DELETE /v1/account` | yes | `{proof}` → `null` |
-| `GET /v1/changes?after=N` | yes | → `{parts: [Revision], seq, era, digest, more}` |
+| `GET /v1/changes?after=N&wait=S` | yes | → `{parts: [Revision], seq, era, digest, more}`. `wait` is optional, see "Waiting for news". |
 | `POST /v1/push` | yes | `{note, era, seen, parts: [{part, rev, body, files, copy}]}` → `{seq}` |
 | `GET /v1/notes/{note}` | yes | → `[Revision]`, the newest one of each part |
 | `GET /v1/notes/{note}/{part}` | yes | → `[Revision]`, up to 1000 that are left, newest first |
@@ -172,11 +172,19 @@ The **digest** is the XOR of the `rev`s of all newest revisions of the account, 
 
 Download everything that a note needs before you change it, and change it in one step.
 
+### Waiting for news
+
+With `wait=S`, the answer to `changes` comes at once if the account has something newer than `after`. Otherwise it comes as soon as something is pushed, or after `S` seconds, with `seq` as it was. The longest time is `max_wait` of `GET /v1/server`. **Without that field, or with 0, the server does not wait** and answers at once.
+
+- Begin with the `seq` of your position. If the answer has a higher one, pull as usual. Your own pushes wake you, too: ask again from your new position.
+- The server may answer early without news, for example because it ends or too many requests of the account wait already (20). A proxy may cut the connection. Nothing is lost: ask again from the same position. **But pause before**, 5 seconds at first and up to a minute, whenever an answer came early and your position is still the same.
+- If there is no answer 10 seconds after the time is over, the connection is dead.
+
 ### Push
 
 1. Pages first, then the manifest, then pages that were deleted. Then a manifest never names a page that is missing.
 2. Write down the push with its `rev`s before you send it.
-3. Ask `objects/missing`, and upload those.
+3. Ask `objects/missing`, and upload those. One of the others may go before your push arrives: then the answer is `missing_objects`.
 4. `POST /v1/push` with `era` and `seen` from your position. After your own push of the same note, `seen` is the `seq` of that answer.
 5. The server takes all parts or none. It answers `conflict` if the note changed after `seen`, and `ahead` if `era` is not its own.
 6. If the connection is lost, send exactly the same push again, also after a restart of the program.
@@ -233,7 +241,7 @@ Whenever something local is not in the result, send the local version as a `copy
 
 - A push has one `seq`, so all revisions with the same `seq` belong together: a version. One with `copy` is a version of its own.
 - The note at a version: for each part the newest revision without `copy` up to that `seq`. The manifest names the pages.
-- Old revisions become fewer, for each part on its own. If a page has none that is old enough any more, show the oldest one that is left. Say so if it has none at all.
+- Old revisions become fewer, for each part on its own, the first ones after an hour. If one of the newest revisions is gone when you fetch it (`not_found`), it was replaced meanwhile: ask for the changes again. If a page has none that is old enough any more, show the oldest one that is left. Say so if it has none at all.
 - To bring a version back, send it as a new note with a new id. Then the present one cannot get lost.
 - A deleted note is one whose newest manifest has no `body`. Its history has the last content until it is removed.
 

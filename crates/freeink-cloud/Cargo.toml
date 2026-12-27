@@ -18,13 +18,13 @@ futures-util = { version = "0.3", default-features = false }
 hmac = "0.13"
 rusqlite = { workspace = true, features = ["fallible_uint", "uuid"] }
 rusty-s3 = "0.12"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "json"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
 freeink-library = { path = "../freeink-library" }

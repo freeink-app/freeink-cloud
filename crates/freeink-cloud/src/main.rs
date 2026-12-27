@@ -155,6 +155,7 @@ fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
 
 #[tokio::main]
 async fn serve(config: Config) -> Result<(), Fault> {
+    allow_many_connections();
     let cloud = Arc::new(Cloud::open(config)?);
     if let Some(bind) = cloud.config.metrics_bind {
         let listener = TcpListener::bind(bind).await?;
@@ -164,11 +165,28 @@ async fn serve(config: Config) -> Result<(), Fault> {
     tokio::spawn(take_care(cloud.clone()));
     let listener = TcpListener::bind(cloud.config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, "ready");
-    let app = http::app(cloud).into_make_service_with_connect_info::<SocketAddr>();
+    let app = http::app(cloud.clone()).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
-        .with_graceful_shutdown(stop())
+        .with_graceful_shutdown(async move {
+            stop().await;
+            cloud.news.stop();
+        })
         .await?;
     Ok(())
+}
+
+/// Every device keeps a connection open. Many systems allow only 1024 files unless asked.
+fn allow_many_connections() {
+    #[cfg(unix)]
+    {
+        use rustix::process::{Resource, getrlimit, setrlimit};
+        let mut limit = getrlimit(Resource::Nofile);
+        let most = limit.maximum.map_or(65_536, |most| most.min(65_536));
+        if limit.current.is_some_and(|now| now < most) {
+            limit.current = Some(most);
+            let _ = setrlimit(Resource::Nofile, limit); // it works without, for fewer devices
+        }
+    }
 }
 
 async fn stop() {
@@ -192,6 +210,8 @@ async fn take_care(cloud: Arc<Cloud>) {
         let done = tokio::task::spawn_blocking(move || {
             if cloud.is_due("upkeep", 24 * 60 * 60, now())? {
                 cloud.upkeep(now())?;
+            } else if cloud.is_due("thin", 10 * 60, now())? {
+                cloud.thin_recent(now())?;
             }
             let Some(place) = &cloud.config.backup_to else {
                 return Ok(());

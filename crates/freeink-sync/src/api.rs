@@ -209,6 +209,13 @@ impl<H: Http> Api<H> {
         self.ask("GET", format!("/v1/changes?after={after}"), &())
     }
 
+    /// The same, but if nothing is new, the answer comes when something is, or after so many
+    /// seconds. Not more than `ServerInfo::max_wait`, or `after` may be asked for again and again.
+    pub fn wait_for_changes(&mut self, after: u64, seconds: u64) -> Result<Changes, Error> {
+        let path = format!("/v1/changes?after={after}&wait={seconds}");
+        self.ask("GET", path, &())
+    }
+
     /// The newest revision of every part of a note.
     pub fn note(&mut self, note: Uuid) -> Result<Vec<Revision>, Error> {
         self.ask("GET", format!("/v1/notes/{note}"), &())

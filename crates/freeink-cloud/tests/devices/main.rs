@@ -79,6 +79,10 @@ impl Http for Network {
             });
         }
         let server = self.world.server.borrow();
+        if self.faults > 0 && self.random.chance(1) {
+            // The device is so slow that what it heard of is thinned out meanwhile.
+            server.cloud.thin_recent(now() + 2 * 60 * 60).unwrap();
+        }
         let send = || server.send(r.method, &r.path, r.token, r.body.clone());
         let chance = self.random.below(100 * 5);
         match chance.checked_div(self.faults).unwrap_or(5) {
@@ -325,7 +329,9 @@ fn run(plan: Plan) {
             device.library.0.borrow_mut().crash_in = None;
         });
         if random.chance(10) {
-            world.server.borrow().cloud.upkeep(now()).unwrap();
+            // Two hours later, so only few old versions are left.
+            let later = now() + 2 * 60 * 60;
+            world.server.borrow().cloud.upkeep(later).unwrap();
         }
         if random.chance(10) {
             world.with(random.below(3), |device| {

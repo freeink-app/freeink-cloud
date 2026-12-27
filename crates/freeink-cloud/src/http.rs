@@ -2,6 +2,7 @@
 
 use crate::accounts::Caller;
 use crate::limits::Who;
+use crate::news::WAIT;
 use crate::objects::{free_space, name};
 use crate::{Cloud, Fault};
 use axum::Router;
@@ -179,6 +180,7 @@ async fn server(State(cloud): App) -> Response {
         protocol: [PROTOCOL, PROTOCOL],
         registration: cloud.config.registration,
         max_object: MAX_OBJECT,
+        max_wait: WAIT,
     })
 }
 
@@ -226,10 +228,29 @@ async fn delete_account(State(cloud): App, _: Stranger, caller: Caller, body: By
 struct After {
     #[serde(default)]
     after: u64,
+    /// So many seconds the answer may take if nothing is new.
+    #[serde(default)]
+    wait: u64,
 }
 
 async fn changes(State(cloud): App, caller: Caller, Query(ask): Query<After>) -> Answer {
-    answer(cloud, move |c| c.changes(&caller, ask.after)).await
+    // From before the first look, so that nothing gets lost between the two.
+    let place = (ask.wait > 0).then(|| cloud.news.place(caller.account));
+    let place = place.flatten();
+    let push = place.as_ref().map(|place| place.push.notified());
+    let who = caller.clone();
+    let now = work(cloud.clone(), move |c| c.changes(&who, ask.after)).await?;
+    if let Some(push) = push.filter(|_| now.seq == ask.after) {
+        let wait = Duration::from_secs(ask.wait.min(WAIT));
+        if tokio::time::timeout(wait, push).await.is_ok() {
+            let look = move |c: &Cloud| {
+                c.is_signed_in(&caller)?; // perhaps not any more
+                c.changes(&caller, ask.after)
+            };
+            return answer(cloud.clone(), look).await;
+        }
+    }
+    Ok(json(&now))
 }
 
 async fn push(State(cloud): App, caller: Caller, body: Bytes) -> Answer {
@@ -414,7 +435,12 @@ async fn write_down(State(cloud): App, request: Request, next: Next) -> Response
         .extensions()
         .get::<MatchedPath>()
         .map(|p| p.as_str().to_string());
-    let route = format!("{} {}", request.method(), route.as_deref().unwrap_or("?"));
+    let mut route = format!("{} {}", request.method(), route.as_deref().unwrap_or("?"));
+    // Their times say nothing about the server.
+    let query = request.uri().query().unwrap_or_default();
+    if route.ends_with("/v1/changes") && query.contains("wait=") {
+        route.push_str("?wait");
+    }
     let id = Uuid::new_v4().simple().to_string()[..12].to_string();
     let span = tracing::info_span!("request", id);
     let mut response = {
@@ -481,6 +507,7 @@ async fn show_metrics(State(cloud): App) -> Answer {
         for (name, number) in names.iter().zip(numbers) {
             line(name, number.to_string());
         }
+        line("waiting", c.news.count().to_string());
         if let Some(free) = free_space(&c.config.data) {
             line("free_bytes", free.to_string());
         }
