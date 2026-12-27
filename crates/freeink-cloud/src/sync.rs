@@ -9,6 +9,10 @@ use uuid::Uuid;
 
 /// Enough for a whole push, so that none is cut in two.
 const ANSWER: usize = 2 * MAX_PARTS;
+/// The least that a file takes on a disk.
+pub const BLOCK: u64 = 4096;
+/// What a revision takes in the database, and each of its objects. Measured: 169 and 128.
+pub const ROW: u64 = 160;
 const RESTORED: &str = "The server was restored from a backup";
 const COLUMNS: &str = "note, part, rev, seq, at, device, copy";
 
@@ -200,6 +204,29 @@ impl Cloud {
                 return Err(Fault::Missing(missing.into_iter().collect()));
             }
 
+            // Without this, a client with a fault could fill the disk although it is within its
+            // space. But whoever has no space left must be able to delete.
+            let rows: usize = push
+                .parts
+                .iter()
+                .map(|p| 1 + p.body.len() + p.files.len())
+                .sum();
+            let is_there = "SELECT 1 FROM revisions AS r WHERE account = ?1 AND note = ?2
+                 AND part = ?3 AND until IS NULL AND EXISTS
+                    (SELECT 1 FROM revision_objects WHERE account = ?1 AND rev = r.rev)";
+            let mut is_there = tx.prepare_cached(is_there)?;
+            let mut makes_room = true;
+            for part in &push.parts {
+                makes_room &= part.body.is_empty()
+                    && is_there.exists(params![account, push.note, part.part])?;
+            }
+            let bytes = rows as u64 * ROW;
+            if !makes_room {
+                quota(tx, account, bytes, self.config.quota)?;
+            }
+            let sql = "UPDATE accounts SET bytes = bytes + ?2 WHERE id = ?1";
+            tx.prepare_cached(sql)?.execute(params![account, bytes])?;
+
             let (seq, at) = (last + 1, now());
             for part in &push.parts {
                 let old = "UPDATE revisions SET until = ?4
@@ -291,7 +318,7 @@ impl Cloud {
             return Ok(());
         }
         self.db
-            .read(|tx| quota(tx, caller.account, size, self.config.quota))
+            .read(|tx| quota(tx, caller.account, size.max(BLOCK), self.config.quota))
     }
 
     /// Adds a complete file from `incoming`, whose content was checked.
@@ -313,13 +340,14 @@ impl Cloud {
             {
                 return Ok(());
             }
-            quota(tx, caller.account, size, self.config.quota)?;
+            let bytes = size.max(BLOCK);
+            quota(tx, caller.account, bytes, self.config.quota)?;
             let sql = "INSERT INTO objects (account, hash, size, added) VALUES (?1, ?2, ?3, ?4)";
             tx.prepare_cached(sql)?
                 .execute(params![caller.account, hash.0, size, now()])?;
             let sql = "UPDATE accounts SET bytes = bytes + ?2 WHERE id = ?1";
             tx.prepare_cached(sql)?
-                .execute(params![caller.account, size])?;
+                .execute(params![caller.account, bytes])?;
             Ok(())
         })
     }

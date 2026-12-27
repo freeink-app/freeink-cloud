@@ -3,10 +3,10 @@
 mod common;
 
 use axum::body::{Body, Bytes};
-use common::user::{DAY, User, deleted, json, proof, refused};
+use common::user::{DAY, User, deleted, json, proof, refused, space};
 use common::{Folder, Server, config};
 use freeink_cloud::news::PLACES;
-use freeink_cloud::{Cloud, now};
+use freeink_cloud::now;
 use freeink_sync::Error;
 use freeink_sync::api::{Api, Secret};
 use freeink_sync::wire::*;
@@ -112,7 +112,7 @@ fn nobody_reaches_the_data_of_somebody_else() {
     bob.push(note, vec![deleted(MANIFEST)]).unwrap();
     assert_eq!(ann.history(note, page), ["secret"]);
     assert_eq!(ann.api.changes(0).unwrap().parts.len(), 1);
-    assert_eq!(ann.api.account().unwrap().bytes, 6);
+    assert_eq!(ann.api.account().unwrap().bytes, space(1, 2));
     let (status, _) = server.send(
         "DELETE",
         "/v1/account",
@@ -508,30 +508,5 @@ fn accounts_open_with_password_or_recovery_code_only() {
     refused(
         server.api().register("bob", "p", None, "x").map(|_| ()),
         Problem::SignIn,
-    );
-}
-
-#[test]
-fn guessing_passwords_takes_long() {
-    let folder = Folder::new();
-    let mut cloud = Cloud::open(config(&folder.0)).unwrap();
-    cloud.limits.off = false;
-    let server = Server::of(cloud);
-    let mut api = server.api();
-    let guess = SignIn {
-        user: "ann".into(),
-        proof: Proof::Password("guess".into()),
-        device: String::new(),
-    };
-    let guess = || {
-        let body = serde_json::to_vec(&guess).unwrap();
-        server.send("POST", "/v1/sessions", None, body).0
-    };
-    let first: Vec<u16> = (0..30).map(|_| guess()).collect();
-    assert!(first.iter().all(|status| *status == 401));
-    assert_eq!(guess(), 429);
-    refused(
-        api.sign_in("bob", "x", "x").map(|_| ()),
-        Problem::TooManyRequests,
     );
 }

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::user::{DAY, User, deleted, json, proof, refused};
+use common::user::{DAY, User, deleted, json, proof, refused, space};
 use common::{Folder, Server, config};
 use freeink_cloud::{Cloud, backup, now};
 use freeink_sync::wire::*;
@@ -57,7 +57,7 @@ fn history_gets_thinner_and_keeps_what_was_good() {
     assert_eq!(ann.history(note, page), ["damaged"]);
     // What no version needs goes, too.
     server.cloud.upkeep(year + 100 * DAY).unwrap();
-    assert_eq!(ann.api.account().unwrap().bytes, 7);
+    assert_eq!(ann.api.account().unwrap().bytes, space(1, 2));
     assert_eq!(backup::check(&server.cloud.config).unwrap(), 0);
 }
 
@@ -108,19 +108,20 @@ fn an_hour_of_writing_does_not_fill_the_space() {
         let pages: Vec<_> = ann.history(note, page).into_iter().map(numbers).collect();
         let count = |ann: &mut User, part| ann.api.history(note, part).unwrap().len();
         let others = [MANIFEST, other, gone].map(|part| count(&mut ann, part));
-        (pages, others, ann.api.account().unwrap().bytes / 1000)
+        (pages, others, ann.api.account().unwrap().bytes)
     };
-    let (pages, others, kilobytes) = kept(3600);
-    assert_eq!((pages.len(), others, kilobytes), (361, [3, 2, 2], 360));
+    let (pages, others, before) = kept(3600);
+    assert_eq!((pages.len(), others), (361, [3, 2, 2]));
     // An hour later there is one of every 5 minutes, and the space is free. What was there when
     // something happened stays, and what came with it.
-    let (pages, others, kilobytes) = kept(3700 + 3600);
+    let (pages, others, after) = kept(3700 + 3600);
     let special = ["200", "lost", "199", "100", "099"];
     assert!(
         special.iter().all(|n| pages.iter().any(|p| p == n)),
         "{pages:?}"
     );
-    assert_eq!((pages.len(), others, kilobytes), (19, [3, 2, 2], 18));
+    assert_eq!((pages.len(), others), (19, [3, 2, 2]));
+    assert_eq!(before - after, space(361 - 19, 0));
     assert_eq!(backup::check(&server.cloud.config).unwrap(), 0);
 }
 
@@ -185,7 +186,7 @@ fn deleted_notes_can_come_back_for_a_month() {
     // A device that was away for so long still learns that the note is deleted.
     assert_eq!((after.digest, after.parts.len()), (before.digest, 2));
     assert!(after.parts.iter().all(|p| p.body.is_empty()));
-    assert_eq!(ann.api.account().unwrap().bytes, 0);
+    assert_eq!(ann.api.account().unwrap().bytes, space(0, 2));
     refused(ann.api.get(Hash::of(b"ink")), Problem::NotFound);
     let store = &server.cloud.objects;
     assert!(
@@ -206,7 +207,7 @@ fn deleted_notes_can_come_back_for_a_month() {
 fn a_full_account_can_make_room_at_once() {
     let folder = Folder::new();
     let mut config = config(&folder.0);
-    config.quota = 30;
+    config.quota = space(3, 8);
     let server = Server::with(config);
     let mut ann = User::new(&server, "ann");
     let [note, other, page] = [1, 2, 3].map(Uuid::from_u128);
@@ -219,8 +220,19 @@ fn a_full_account_can_make_room_at_once() {
         part: MANIFEST,
         ..shared
     };
+    let again = part.clone();
     ann.push(note, vec![part]).unwrap();
     refused(ann.api.put(b"new ink".into()), Problem::QuotaExceeded);
+    // A client with a fault sends the same again and again.
+    let again = PushPart {
+        rev: Uuid::new_v4(),
+        ..again
+    };
+    refused(ann.push(note, vec![again]), Problem::QuotaExceeded);
+    refused(
+        ann.push(note, vec![deleted(Uuid::new_v4())]),
+        Problem::QuotaExceeded,
+    );
     let digest = ann.api.changes(0).unwrap().digest;
     let forget = |ann: &mut User| {
         let ask = json(&Forget {
@@ -234,12 +246,15 @@ fn a_full_account_can_make_room_at_once() {
     };
 
     // Of a note that is still there, only old versions go.
-    assert_eq!(forget(&mut ann), 17);
+    assert_eq!(forget(&mut ann), space(2, 6));
     assert_eq!(ann.history(note, page), ["ten others"]);
     assert_eq!(ann.api.changes(0).unwrap().digest, digest);
     ann.api.put(b"new ink".into()).unwrap(); // and is not taken for an unused one
+    let full = "UPDATE accounts SET quota = 0";
+    let full = |tx: &rusqlite::Transaction| Ok(tx.execute(full, [])?);
+    server.cloud.db.write(full).unwrap();
     ann.push(note, vec![deleted(MANIFEST)]).unwrap();
-    assert_eq!(forget(&mut ann), 14);
+    assert_eq!(forget(&mut ann), space(2, 4));
     let left = ann.api.changes(0).unwrap().parts;
     assert!(left.iter().all(|p| p.body.is_empty() == (p.note == note)));
     assert_eq!(ann.history(other, page), ["in both"]);

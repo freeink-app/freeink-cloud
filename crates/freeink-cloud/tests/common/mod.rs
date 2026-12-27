@@ -106,6 +106,15 @@ impl Server {
         self.runtime.spawn(answer);
     }
 
+    pub fn metrics(&self) -> String {
+        let request = axum::http::Request::get("/metrics").body(Body::empty());
+        let answer = http::metrics(self.cloud.clone()).oneshot(request.unwrap());
+        let body = self
+            .runtime
+            .block_on(async { answer.await.unwrap().into_body().collect().await });
+        String::from_utf8(body.unwrap().to_bytes().to_vec()).unwrap()
+    }
+
     pub fn api(&self) -> Api<&Self> {
         Api::new(self, None)
     }

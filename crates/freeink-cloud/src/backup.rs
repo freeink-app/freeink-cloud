@@ -6,6 +6,7 @@
 use crate::config::Config;
 use crate::db::{self, Db};
 use crate::objects::{Store, name};
+use crate::upkeep::count_bytes;
 use crate::{Fault, now};
 use freeink_sync::wire::{Digest, Hash, MAX_OBJECT};
 use rusqlite::{Connection, params};
@@ -287,11 +288,6 @@ fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
                 AND r.note = revisions.note AND r.part = revisions.part)",
         [],
     )?;
-    tx.execute(
-        "UPDATE accounts SET bytes =
-            (SELECT coalesce(sum(size), 0) FROM objects WHERE account = accounts.id)",
-        [],
-    )?;
     let mut digests = std::collections::BTreeMap::<i64, Digest>::new();
     let mut stmt = tx.prepare("SELECT account, rev FROM revisions WHERE until IS NULL")?;
     let newest = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -300,6 +296,11 @@ fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
         digests.entry(account).or_default().flip(rev);
     }
     drop(stmt);
+    let mut accounts = tx.prepare("SELECT id FROM accounts")?;
+    for account in accounts.query_map([], |r| r.get(0))? {
+        count_bytes(&tx, account?)?;
+    }
+    drop(accounts);
     for (account, digest) in digests {
         let sql = "UPDATE accounts SET digest = ?2 WHERE id = ?1";
         tx.execute(sql, params![account, digest.0])?;

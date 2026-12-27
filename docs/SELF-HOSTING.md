@@ -41,7 +41,7 @@ freeink-cloud delete <user>          # delete an account and its notes
 
 With Docker, put `docker compose exec server` in front of each. The server may be running.
 
-An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most, because each version has all of the text again, and files up to 1 MB are sent as a whole. So versions that need much space stay for a shorter time.
+An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most, because a new version sends all of the text again. Pictures are sent once, except in files of up to 1 MB, which are sent as a whole. So versions that need much space stay for a shorter time. Everything counts what it takes on the disk: at least 4 KB for each object, and 160 bytes for each row in the database.
 
 ## Settings
 
@@ -120,11 +120,11 @@ To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and
 
 ## Watch it
 
-- `/health/live` answers when the program runs, and `/health/ready` when database and disk work and at least 512 MB are free. Below that, uploads are refused, so that the database never runs out of room.
+- `/health/live` answers when the program runs, and `/health/ready` when database and disk work and at least 512 MB are free. Below that, uploads are refused, and below 256 MB all changes but deletions, so that the database never runs out of room.
 - `/health/backup` answers with 200 if the last complete backup is younger than two days, and with 503 otherwise.
 - **Set an alarm from outside**, with any service that asks an address every few minutes and writes to you: one for `/health/ready` (the server is down, or its disk is full) and one for `/health/backup`. The addresses are public and tell nothing else.
 - `/metrics` has requests and times by route, accounts, bytes, free space, and `freeink_last_backup_seconds`, for Prometheus.
-- The log is JSON on the standard error. It has routes, status and times, and no names, addresses or content. A user can tell you the `x-request-id` of a failed request. Caddy has no access log unless you add one.
+- The log is JSON on the standard error, and Docker keeps the last 50 MB. It has routes, status and times, and no names, addresses or content. Requests that came too often are only in the metrics. A user can tell you the `x-request-id` of a failed request. Caddy has no access log unless you add one.
 
 ## What you can see, and must protect
 

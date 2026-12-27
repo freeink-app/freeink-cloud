@@ -4,7 +4,7 @@ use crate::Fault;
 use freeink_sync::wire::Problem;
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -34,16 +34,51 @@ impl Who {
     }
 }
 
+/// So many requests one account may have at once, those that wait for news among them. A body or an
+/// answer may take 2 MB each.
+pub const AT_ONCE: usize = 40;
+
+/// A request of an account that is not over yet.
+pub struct Busy(Arc<Mutex<HashMap<i64, usize>>>, i64);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = all.get_mut(&self.1) {
+            *count -= 1;
+            if *count == 0 {
+                all.remove(&self.1);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Limits {
     /// For tests, which are faster than any user.
     pub off: bool,
     left: Mutex<HashMap<Who, (f64, Instant)>>,
+    busy: Arc<Mutex<HashMap<i64, usize>>>,
 }
+
+const TOO_MANY: Fault = Fault::Say(
+    Problem::TooManyRequests,
+    "Too many requests. Try again in a minute",
+);
 
 impl Limits {
     pub fn check(&self, who: Who) -> Result<(), Fault> {
         self.check_at(who, Instant::now())
+    }
+
+    pub fn begin(&self, account: i64) -> Result<Busy, Fault> {
+        let mut all = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = all.entry(account).or_default();
+        if *count >= AT_ONCE {
+            return Err(TOO_MANY);
+        }
+        *count += 1;
+        Ok(Busy(self.busy.clone(), account))
     }
 
     fn check_at(&self, who: Who, now: Instant) -> Result<(), Fault> {
@@ -61,10 +96,7 @@ impl Limits {
         let state = all.entry(who.clone()).or_insert((who.allowed().0, now));
         *state = (left(&who, state), now);
         if state.0 < 1.0 {
-            return Err(Fault::Say(
-                Problem::TooManyRequests,
-                "Too many requests. Try again in a minute",
-            ));
+            return Err(TOO_MANY);
         }
         state.0 -= 1.0;
         Ok(())
