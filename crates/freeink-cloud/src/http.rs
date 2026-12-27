@@ -461,7 +461,7 @@ async fn put_object(
         if c.has_less_than(RESERVE) {
             return Err(Fault::Broken("the disk is full".into()));
         }
-        let path = c.new_file();
+        let path = c.config.new_file()?;
         Ok(Upload {
             file: File::create(&path)?,
             path,

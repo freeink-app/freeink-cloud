@@ -1,7 +1,7 @@
 //! Accounts and the devices that are signed in to them.
 
 use crate::objects::{Store, free_space};
-use crate::{Cloud, Fault, RESERVE, now};
+use crate::{Cloud, DAY, Fault, RESERVE, now};
 use freeink_sync::crypto::new_kdf;
 use freeink_sync::wire::*;
 use hmac::{Hmac, KeyInit, Mac};
@@ -10,8 +10,7 @@ use sha2::Sha256;
 use std::sync::Arc;
 
 /// A device that did not ask for so long has to sign in again.
-pub const SESSION: i64 = 180 * 24 * 60 * 60;
-const DAY: i64 = 24 * 60 * 60;
+pub const SESSION: i64 = 180 * DAY;
 /// How long an invitation is good.
 const INVITE: i64 = 30 * DAY;
 /// How an invitation is called in the list: the start of its hash, because the code is secret.

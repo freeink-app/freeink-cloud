@@ -1,6 +1,6 @@
 use freeink_cloud::accounts::remove_account;
 use freeink_cloud::config::Config;
-use freeink_cloud::{Cloud, Fault, backup, http, now, repair};
+use freeink_cloud::{Cloud, DAY, Fault, backup, http, now, repair};
 use rusqlite::OptionalExtension;
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
@@ -70,14 +70,16 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             let mb = mb.parse::<u32>().ok();
             let mb = mb.ok_or(Fault::Broken("the space is a number of MB".into()))?;
             let bytes = u64::from(mb) * 1024 * 1024;
-            let found = Cloud::open_beside(config)?.set_quota(user, bytes)?;
+            let found = Cloud::open_beside(config)?.set_quota(&user.to_ascii_lowercase(), bytes)?;
             found_it(found, "user")
         }
         ["delete", user] => {
             let cloud = Cloud::open_beside(config)?;
             let found = cloud.db.write(|tx| {
                 let sql = "SELECT id FROM accounts WHERE user = ?1";
-                let id = tx.query_row(sql, [user], |r| r.get(0)).optional()?;
+                let id = tx
+                    .query_row(sql, [user.to_ascii_lowercase()], |r| r.get(0))
+                    .optional()?;
                 id.map(|id| remove_account(tx, id)).transpose()
             })?;
             found_it(found.is_some(), "user")?;
@@ -165,9 +167,7 @@ fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
         )?;
         let mut rows = stmt.query([cloud.config.quota])?;
         while let Some(r) = rows.next()? {
-            let days = r
-                .get::<_, Option<i64>>(3)?
-                .map(|used| (now() - used) / (24 * 60 * 60));
+            let days = r.get::<_, Option<i64>>(3)?.map(|used| (now() - used) / DAY);
             let used = days.map_or("no device".into(), |d| format!("used {d} days ago"));
             let (user, mb, quota): (String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
             println!("{user}\t{mb} of {quota} MB\t{used}");

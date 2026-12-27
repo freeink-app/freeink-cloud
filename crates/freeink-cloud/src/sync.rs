@@ -1,7 +1,7 @@
 //! The revisions of notes. The server gives them numbers and never looks inside.
 
 use crate::accounts::Caller;
-use crate::{Cloud, Fault, now};
+use crate::{Cloud, DAY, Fault, now};
 use freeink_sync::wire::*;
 use rusqlite::{OptionalExtension, Params, Transaction, params};
 use std::collections::BTreeSet;
@@ -302,7 +302,7 @@ impl Cloud {
                 let added = find.query_row(params![caller.account, hash.0], |r| r.get::<_, i64>(0));
                 match added.optional()? {
                     None => missing.push(*hash),
-                    Some(added) if added < now() - 24 * 60 * 60 => {
+                    Some(added) if added < now() - DAY => {
                         touch.execute(params![caller.account, hash.0, now()])?;
                     }
                     Some(_) => {}

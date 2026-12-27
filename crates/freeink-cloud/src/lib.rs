@@ -17,11 +17,12 @@ use db::Db;
 use freeink_sync::wire::{Hash, Problem};
 use objects::{Store, free_space};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+/// In seconds.
+pub const DAY: i64 = 24 * 60 * 60;
 /// Below this much free space, only the database may still grow. Below half of it, only by what
 /// makes room.
 pub const RESERVE: u64 = 512 * 1024 * 1024;
@@ -89,7 +90,7 @@ impl Cloud {
     pub fn open(config: Config) -> Result<Self, Fault> {
         std::fs::create_dir_all(config.incoming())?;
         for left in std::fs::read_dir(config.incoming())? {
-            std::fs::remove_file(left?.path())?; // of an upload that was interrupted
+            let _ = std::fs::remove_file(left?.path()); // of something that was interrupted
         }
         Self::open_beside(config)
     }
@@ -106,13 +107,6 @@ impl Cloud {
             recent: Mutex::default(),
             config,
         })
-    }
-
-    /// A new name for a file that is not complete yet.
-    pub fn new_file(&self) -> PathBuf {
-        self.config
-            .incoming()
-            .join(uuid::Uuid::new_v4().to_string())
     }
 }
 

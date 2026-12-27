@@ -21,7 +21,7 @@ use uuid::Uuid;
 pub(super) async fn ready(State(cloud): App, _: Stranger) -> Answer {
     work(cloud, |c| {
         c.db.read(|tx| Ok(tx.query_row("SELECT 1", [], |_| Ok(()))?))?;
-        let file = c.new_file();
+        let file = c.config.new_file()?;
         std::fs::write(&file, "ready")?;
         std::fs::remove_file(file)?;
         if c.has_less_than(RESERVE) {

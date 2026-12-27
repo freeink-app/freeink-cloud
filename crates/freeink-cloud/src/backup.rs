@@ -3,21 +3,21 @@
 //! A backup is a folder or bucket with `objects/…` and `db/<time>.db`. The database is written last,
 //! so one that is there is complete.
 
-use crate::config::Config;
+use crate::config::{Config, Retention};
 use crate::db::{self, Db};
 use crate::objects::{Store, name};
-use crate::upkeep::count_bytes;
-use crate::{Fault, now};
+use crate::upkeep::{ALL, count_bytes, forget_revisions, old_revisions};
+use crate::{DAY, Fault, now};
 use freeink_sync::wire::{Digest, Hash, MAX_OBJECT};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
+use uuid::Uuid;
 
 /// Objects from so long before the last backup are copied again, if they are missing.
 const OVERLAP: i64 = 60 * 60;
-const DAY: i64 = 24 * 60 * 60;
 /// When the last backup was written that lacks nothing.
 pub const COMPLETE: &str = "backup complete";
 /// Whether a part of the objects has some that are bad, and not in the backup either.
@@ -74,18 +74,37 @@ pub struct Written {
 pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
     let place = Store::open_backup(to)?;
     let before = copies(&place)?;
-    let last = before.last().map_or(0, |(time, _)| time - OVERLAP);
     let time = now();
     // The server uses the same database, and may write to it meanwhile.
     let db = Db::open(&config.data)?;
+    // When this server wrote there last, and up to when everything is gone that had to go.
+    let [here, tidy] = ["last", "tidy"].map(|what| format!("{what} {to}"));
+    let at = |job: &str| {
+        let sql = "SELECT at FROM done WHERE name = ?1";
+        db.read(|tx| {
+            Ok(tx
+                .query_row(sql, [job], |r| r.get::<_, i64>(0))
+                .optional()?)
+        })
+    };
+    let since = match before.last() {
+        None => 0,
+        Some((written, newest)) => {
+            let last = at(&here)?;
+            if last.is_none() {
+                demand_own(config, &db, &place, newest)?;
+            }
+            // The clock may have been wrong for one of them.
+            last.unwrap_or(*written).min(*written).min(time) - OVERLAP
+        }
+    };
 
-    let copy = config
-        .data
-        .join(format!("backup-{}.tmp", uuid::Uuid::new_v4()));
+    let copy = config.new_file()?;
     let write = || -> Result<Written, Fault> {
         db::copy_to(&db::open_to_read(&config.data.join(db::FILE))?, &copy)?;
         let conn = Connection::open(&copy)?;
-        let (new, bad) = copy_objects(config, &conn, &db, to, &place, last)?;
+        leave_out(&conn, &config.retention, time)?;
+        let (new, bad) = copy_objects(config, &conn, &db, to, &place, since)?;
         // No one needs a way into an account from a backup but its user.
         conn.execute("DELETE FROM sessions", [])?;
         conn.execute("DELETE FROM invites", [])?;
@@ -99,6 +118,7 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
     let done = write();
     let _ = fs::remove_file(&copy);
     let done = done?;
+    db.set_done(&here, time)?;
     // One to another place, by hand, does not count.
     if config.backup_to.as_deref().is_none_or(|usual| usual == to) {
         db.set_done("backup", time)?;
@@ -107,10 +127,61 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
         }
     }
     // The key for the backup may not be allowed to delete, and that is good.
-    if let Err(e) = remove_old(config, &place, before, time) {
-        tracing::warn!(why = %e, "old backups could not be removed");
-    }
+    let tidied = at(&tidy)?.unwrap_or(0);
+    let tidied = match remove_old(config, &place, before, time, tidied) {
+        Ok(()) => time - config.backup_keep,
+        Err(e) => {
+            tracing::warn!(why = %e, "old backups could not be removed");
+            tidied
+        }
+    };
+    db.set_done(&tidy, tidied)?;
     Ok(done)
+}
+
+/// A new server with the settings of one that is gone would put an empty copy on top of the good
+/// ones, and remove those after some weeks.
+fn demand_own(config: &Config, db: &Db, place: &Store, newest: &str) -> Result<(), Fault> {
+    let Some(copy) = place.get(newest)? else {
+        return Ok(());
+    };
+    let file = config.new_file()?;
+    save(copy, &file)?;
+    // A server keeps this one for all of its life, also when it comes back from a backup.
+    let name = |conn: &Connection| -> Result<Vec<u8>, Fault> {
+        let sql = "SELECT value FROM secrets WHERE name = 'names'";
+        Ok(conn.query_row(sql, [], |r| r.get(0))?)
+    };
+    let theirs = db::open_to_read(&file).and_then(|conn| name(&conn));
+    let _ = fs::remove_file(&file);
+    let ours = db.read(|tx| name(tx))?;
+    // One that is damaged tells nothing.
+    match theirs {
+        Ok(theirs) if theirs != ours => Err(Fault::Broken(
+            "this place has the backup of another server. Bring that one back with `restore`, or \
+             choose another place"
+                .into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// A page has a revision for every few seconds that somebody writes on it. The server keeps them
+/// for an hour, but in a backup they would stay for weeks.
+fn leave_out(conn: &Connection, keep: &Retention, now: i64) -> Result<(), Fault> {
+    conn.pragma_update(None, "foreign_keys", true)?;
+    let tx = conn.unchecked_transaction()?;
+    let notes: Vec<(i64, Uuid)> = {
+        let sql = "SELECT DISTINCT account, note FROM revisions WHERE until > ?1";
+        let mut notes = tx.prepare(sql)?;
+        let notes = notes.query_map([now - 2 * ALL], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        notes.collect::<Result<_, _>>()?
+    };
+    for (account, note) in notes {
+        let old = old_revisions(&tx, account, note, keep, now, now)?;
+        forget_revisions(&tx, account, &old, now)?;
+    }
+    Ok(tx.commit()?)
 }
 
 /// Returns how many were new, and how many are missing or damaged. Those are tried again the next
@@ -129,14 +200,14 @@ fn copy_objects(
     let mut stmt = conn.prepare(
         "SELECT account, hash, name FROM objects
          LEFT JOIN done ON name = ?2 || account || ' ' || lower(hex(hash))
-         WHERE added >= ?1 OR name IS NOT NULL",
+         WHERE added >= ?1 OR name IS NOT NULL OR (account, hash) IN
+            (SELECT account, hash FROM revisions JOIN revision_objects USING (account, rev)
+             WHERE at >= ?1)",
     )?;
     let all = stmt.query_map(params![since, skipped], |r| {
         Ok((r.get(0)?, Hash(r.get(1)?), r.get(2)?))
     })?;
-    let file = config
-        .data
-        .join(format!("backup-{}.tmp", uuid::Uuid::new_v4()));
+    let file = config.new_file()?;
     for row in all {
         let (account, hash, before): (i64, Hash, Option<String>) = row?;
         let to = in_backup(account, &hash);
@@ -179,12 +250,13 @@ pub fn is_late(config: &Config, db: &Db) -> Result<Option<String>, Fault> {
 }
 
 /// Every copy of the last two days stays, and one of each day before. An object goes when the
-/// server has not had it for as long as copies are kept.
+/// server has not had it for as long as copies are kept. Those from before `tidied` are gone.
 fn remove_old(
     config: &Config,
     place: &Store,
     copies: Vec<(i64, String)>,
     now: i64,
+    tidied: i64,
 ) -> Result<(), Fault> {
     let mut days = BTreeSet::new();
     for (time, copy) in copies.iter().rev() {
@@ -195,19 +267,17 @@ fn remove_old(
     }
     let conn = db::open_to_read(&config.data.join(db::FILE))?;
     let mut stmt = conn.prepare(
-        "SELECT account, hash FROM removed WHERE at < ?1 AND NOT EXISTS
+        "SELECT account, hash FROM removed WHERE at >= ?1 AND at < ?2 AND NOT EXISTS
             (SELECT 1 FROM objects AS o WHERE o.account = removed.account AND o.hash = removed.hash)",
     )?;
-    let gone = stmt.query_map([now - config.backup_keep], |r| {
+    let gone = stmt.query_map([tidied, now - config.backup_keep], |r| {
         Ok((r.get(0)?, r.get::<_, Option<[u8; 32]>>(1)?))
     })?;
     for row in gone {
         let (account, hash): (i64, _) = row?;
         match hash {
             Some(hash) => place.remove(&in_backup(account, &Hash(hash)))?,
-            None => place.list(&format!("objects/{account}"), &mut |name, _| {
-                place.remove(name)
-            })?,
+            None => place.remove_all(&format!("objects/{account}"))?,
         }
     }
     Ok(())
@@ -271,20 +341,14 @@ pub fn restore(config: &Config, from: &str, copy: Option<&str>) -> Result<u64, F
 /// Removes revisions whose objects are lost. An older one takes the place of the newest, and the
 /// digest shows the clients that they have something that the server needs.
 pub(crate) fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
+    conn.pragma_update(None, "foreign_keys", true)?;
     let tx = conn.unchecked_transaction()?;
-    tx.pragma_update(None, "defer_foreign_keys", true)?;
     for (account, hash) in objects {
         let lost = params![account, hash.0];
         tx.execute(
             "DELETE FROM revisions WHERE account = ?1 AND rev IN
                 (SELECT rev FROM revision_objects WHERE account = ?1 AND hash = ?2)",
             lost,
-        )?;
-        tx.execute(
-            "DELETE FROM revision_objects WHERE account = ?1 AND NOT EXISTS
-                (SELECT 1 FROM revisions AS r
-                 WHERE r.account = revision_objects.account AND r.rev = revision_objects.rev)",
-            [account],
         )?;
         tx.execute("DELETE FROM objects WHERE account = ?1 AND hash = ?2", lost)?;
     }

@@ -1,19 +1,19 @@
 //! What the server does by itself: old revisions, deleted notes and unused objects go.
 
 use crate::accounts::{Caller, SESSION, demand};
+use crate::config::Retention;
 use crate::objects::name;
 use crate::sync::{BLOCK, ROW};
-use crate::{Cloud, Fault, backup, now, repair};
+use crate::{Cloud, DAY, Fault, backup, now, repair};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::BTreeSet;
 use std::io;
 use std::time::Instant;
 use uuid::Uuid;
 
-const DAY: i64 = 24 * 60 * 60;
 /// So long every revision stays, and its objects. A device that is slow may still fetch them.
-const ALL: i64 = 60 * 60;
+pub const ALL: i64 = 60 * 60;
 /// Bytes that only this version of a manifest needs. They are of its Word file.
 const LARGE: i64 = 1 << 20;
 /// Objects that no revision needs. An upload may take days until its push comes.
@@ -27,31 +27,27 @@ impl Cloud {
         if self.is_clock_strange(now)? {
             return Ok(());
         }
-        if self.is_due("upkeep", DAY, now)? {
+        self.when_due("upkeep", DAY, now, || {
             self.upkeep(now)?;
             // Every object once a week. S3 looks after its objects itself.
             if !self.config.objects.starts_with("s3://") {
                 repair::check(&self.config, Some(now / DAY % 7))?;
             }
-        } else if self.is_due("thin", 10 * 60, now)? {
-            self.thin_recent(now)?;
-        }
+            Ok(())
+        })?;
+        self.when_due("thin", 10 * 60, now, || self.thin_recent(now))?;
         let Some(place) = &self.config.backup_to else {
             return Ok(());
         };
-        // One that fails is tried again soon, also if the server ended meanwhile.
-        if self.db.was_done("backup", self.config.backup_every, now)?
-            || !self.is_due("backup try", 60 * 60, now)?
-        {
-            return Ok(());
-        }
-        let done = backup::backup(&self.config, place)?;
-        tracing::info!(name = done.name, new = done.new, "backup");
-        if done.bad > 0 {
-            let why = "objects are missing or damaged. `freeink-cloud check` names them";
-            tracing::error!(bad = done.bad, why, "the backup is not complete");
-        }
-        Ok(())
+        self.when_due("backup", self.config.backup_every, now, || {
+            let done = backup::backup(&self.config, place)?;
+            tracing::info!(name = done.name, new = done.new, "backup");
+            if done.bad > 0 {
+                let why = "objects are missing or damaged. `freeink-cloud check` names them";
+                tracing::error!(bad = done.bad, why, "the backup is not complete");
+            }
+            Ok(())
+        })
     }
 
     /// With a clock that is years ahead, all of the history would be too old. If time makes a jump,
@@ -69,13 +65,24 @@ impl Cloud {
         self.db.was_done("strange clock", DAY, now)
     }
 
-    /// Whether a job is due. If so, it counts as done from now on.
-    fn is_due(&self, job: &str, every: i64, now: i64) -> Result<bool, Fault> {
-        let is_due = !self.db.was_done(job, every, now)?;
-        if is_due {
-            self.db.set_done(job, now)?;
+    /// Does a job if it is due. One that fails is tried again after an hour, also if the server
+    /// ended meanwhile.
+    fn when_due(
+        &self,
+        job: &str,
+        every: i64,
+        now: i64,
+        work: impl FnOnce() -> Result<(), Fault>,
+    ) -> Result<(), Fault> {
+        let again = format!("{job} try");
+        if self.db.was_done(job, every, now)?
+            || self.db.was_done(&again, every.min(60 * 60), now)?
+        {
+            return Ok(());
         }
-        Ok(is_due)
+        self.db.set_done(&again, now)?;
+        work()?;
+        self.db.set_done(job, now)
     }
 
     /// Everything that is to be done once a day. `now` is in seconds since 1970.
@@ -121,76 +128,20 @@ impl Cloud {
         Ok(())
     }
 
-    /// Keeps fewer revisions the longer ago they were replaced. What was the newest one until
-    /// yesterday stays, however old it is. So does what was there when something was deleted or two
-    /// devices were in conflict. Of versions that take much space for themselves, one of each day
-    /// stays, and for a shorter time, but a deleted note keeps its last one until all of it goes.
     fn thin_out(&self, account: i64, note: Uuid, now: i64) -> Result<(), Fault> {
-        let keep = self.config.retention;
+        let keep = &self.config.retention;
+        let before = now - ALL.min(keep.every);
         // What was replaced so long ago does not change any more, so a push may come between.
-        let find = |tx: &Transaction| {
-            let mut old = tx.prepare_cached(
-                "WITH events AS MATERIALIZED (
-                    SELECT seq, max(at) AS at FROM revisions AS e WHERE account = ?1 AND note = ?2
-                        AND (copy OR NOT EXISTS (SELECT 1 FROM revision_objects AS o
-                            WHERE o.account = e.account AND o.rev = e.rev))
-                    GROUP BY seq),
-                old AS (
-                    SELECT *, part = ?8 AND ?9 < (
-                            SELECT total(size) FROM revision_objects AS o
-                            JOIN objects USING (account, hash)
-                            WHERE o.account = r.account AND o.rev = r.rev AND NOT EXISTS (
-                                SELECT 1 FROM revision_objects AS x WHERE x.account = o.account
-                                    AND x.hash = o.hash AND x.rev <> o.rev)) AS is_large,
-                        seq IN (SELECT seq FROM events) OR EXISTS (SELECT 1 FROM events
-                            WHERE events.seq > r.seq AND events.at <= r.until) AS is_special
-                    FROM revisions AS r WHERE account = ?1 AND note = ?2 AND until < ?3)
-                SELECT rev FROM (
-                    SELECT *, row_number() OVER (
-                        PARTITION BY part, copy, CASE WHEN until >= ?4 THEN until / 300
-                            WHEN until < ?5 OR is_large THEN -until / 86400 ELSE until / 3600 END
-                        ORDER BY seq DESC) AS n
-                    FROM old)
-                WHERE n > 1 AND NOT is_special OR until < ?6 OR is_large AND until < ?7
-                    AND NOT EXISTS (SELECT 1 FROM notes
-                        WHERE account = ?1 AND note = ?2 AND deleted IS NOT NULL)",
-            )?;
-            let ask = params![
-                account,
-                note,
-                now - ALL.min(keep.every),
-                now - keep.every,
-                now - keep.hourly,
-                now - keep.daily,
-                now - keep.large,
-                MANIFEST,
-                LARGE,
-            ];
-            let old = old.query_map(ask, |r| r.get(0))?;
-            Ok(old.collect::<Result<Vec<Uuid>, _>>()?)
-        };
-        let old = gently(|| self.db.read(find))?;
-        for some in old.chunks(STEP) {
+        let find = |tx: &Transaction| old_revisions(tx, account, note, keep, before, now);
+        for some in gently(|| self.db.read(find))?.chunks(STEP) {
             gently(|| self.remove_revisions(account, some, now))?;
         }
         Ok(())
     }
 
     fn remove_revisions(&self, account: i64, old: &[Uuid], now: i64) -> Result<(), Fault> {
-        let unused = self.db.write(|tx| {
-            let mut objects = BTreeSet::new();
-            for rev in old {
-                let rev = params![account, rev];
-                let sql = "SELECT hash FROM revision_objects WHERE account = ?1 AND rev = ?2";
-                let mut of_it = tx.prepare_cached(sql)?;
-                for hash in of_it.query_map(rev, |r| r.get(0))? {
-                    objects.insert(Hash(hash?));
-                }
-                tx.prepare_cached("DELETE FROM revisions WHERE account = ?1 AND rev = ?2")?
-                    .execute(rev)?;
-            }
-            release(tx, account, objects, now)
-        })?;
+        let forget = |tx: &Transaction| forget_revisions(tx, account, old, now);
+        let unused = self.db.write(forget)?;
         self.remove_objects(account, &unused)
     }
 
@@ -279,8 +230,7 @@ impl Cloud {
             Ok(ids.collect::<Result<_, _>>()?)
         })?;
         for account in gone {
-            let mut remove = |name: &str, _| self.objects.remove(name);
-            self.objects.list(&account.to_string(), &mut remove)?;
+            self.objects.remove_all(&account.to_string())?;
         }
         Ok(())
     }
@@ -314,6 +264,60 @@ impl Cloud {
         }
         Ok(())
     }
+}
+
+/// The revisions that are not needed any more, of those that were replaced `before`.
+/// Fewer stay the longer ago they were replaced. What was the newest one until yesterday stays,
+/// however old it is. So does what was there when something was deleted or two devices were in
+/// conflict. Of versions that take much space for themselves, one of each day stays, and for a
+/// shorter time, but a deleted note keeps its last one until all of it goes.
+pub fn old_revisions(
+    conn: &Connection,
+    account: i64,
+    note: Uuid,
+    keep: &Retention,
+    before: i64,
+    now: i64,
+) -> Result<Vec<Uuid>, Fault> {
+    let mut old = conn.prepare_cached(
+        "WITH events AS MATERIALIZED (
+            SELECT seq, max(at) AS at FROM revisions AS e WHERE account = ?1 AND note = ?2
+                AND (copy OR NOT EXISTS (SELECT 1 FROM revision_objects AS o
+                    WHERE o.account = e.account AND o.rev = e.rev))
+            GROUP BY seq),
+        old AS (
+            SELECT *, part = ?8 AND ?9 < (
+                    SELECT total(size) FROM revision_objects AS o
+                    JOIN objects USING (account, hash)
+                    WHERE o.account = r.account AND o.rev = r.rev AND NOT EXISTS (
+                        SELECT 1 FROM revision_objects AS x WHERE x.account = o.account
+                            AND x.hash = o.hash AND x.rev <> o.rev)) AS is_large,
+                seq IN (SELECT seq FROM events) OR EXISTS (SELECT 1 FROM events
+                    WHERE events.seq > r.seq AND events.at <= r.until) AS is_special
+            FROM revisions AS r WHERE account = ?1 AND note = ?2 AND until < ?3)
+        SELECT rev FROM (
+            SELECT *, row_number() OVER (
+                PARTITION BY part, copy, CASE WHEN until >= ?4 THEN until / 300
+                    WHEN until < ?5 OR is_large THEN -until / 86400 ELSE until / 3600 END
+                ORDER BY seq DESC) AS n
+            FROM old)
+        WHERE n > 1 AND NOT is_special OR until < ?6 OR is_large AND until < ?7
+            AND NOT EXISTS (SELECT 1 FROM notes
+                WHERE account = ?1 AND note = ?2 AND deleted IS NOT NULL)",
+    )?;
+    let ask = params![
+        account,
+        note,
+        before,
+        now - keep.every,
+        now - keep.hourly,
+        now - keep.daily,
+        now - keep.large,
+        MANIFEST,
+        LARGE,
+    ];
+    let old = old.query_map(ask, |r| r.get(0))?;
+    Ok(old.collect::<Result<_, _>>()?)
 }
 
 /// Does one step, and then lets others use the database for as long.
@@ -353,6 +357,27 @@ fn keep_newest(tx: &Transaction, account: i64, note: Uuid) -> Result<(), Fault> 
         .execute(note)?;
     }
     Ok(())
+}
+
+/// Returns the objects that nothing needs any more.
+pub fn forget_revisions(
+    tx: &Transaction,
+    account: i64,
+    old: &[Uuid],
+    now: i64,
+) -> Result<Vec<Hash>, Fault> {
+    let mut objects = BTreeSet::new();
+    for rev in old {
+        let rev = params![account, rev];
+        let sql = "SELECT hash FROM revision_objects WHERE account = ?1 AND rev = ?2";
+        let mut of_it = tx.prepare_cached(sql)?;
+        for hash in of_it.query_map(rev, |r| r.get(0))? {
+            objects.insert(Hash(hash?));
+        }
+        tx.prepare_cached("DELETE FROM revisions WHERE account = ?1 AND rev = ?2")?
+            .execute(rev)?;
+    }
+    release(tx, account, objects, now)
 }
 
 /// Forgets those of these objects that no revision needs, and returns them. If a push that is on its
