@@ -66,8 +66,13 @@ jobs:
           curl --fail http://127.0.0.1:8080/v1/server | tee /dev/stderr | grep -qF "\"version\":\"${image##*:}\""
           docker compose exec -T server freeink-cloud invite
           docker compose exec -T server freeink-cloud backup /backup
+          docker compose exec -T server freeink-cloud invites
+          # Beside the running server, as in SELF-HOSTING.md.
+          docker compose run --rm -T -v freeink-try:/data server restore /backup
+          docker compose run --rm -T -v freeink-try:/data server check
+          docker volume rm freeink-try
           docker compose stop server
-          docker compose run --rm -e FREEINK_DATA=/data/new server restore /backup
+          docker compose run --rm -T -e FREEINK_DATA=/data/new server restore /backup
           echo FREEINK_DATA=/data/new >> .env
           docker compose up -d --wait
           docker compose exec -T server freeink-cloud check

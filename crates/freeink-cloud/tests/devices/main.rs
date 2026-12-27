@@ -13,7 +13,8 @@ mod writer;
 
 use common::disk::Disk;
 use common::library::{Note, Program, Shared};
-use common::{Folder, Random, Server, config};
+use common::{Folder, Random, Server, config as config_of};
+use freeink_cloud::config::Config;
 use freeink_cloud::{backup, now, repair};
 use freeink_sync::Error;
 use freeink_sync::api::{Api, Http, Request, Secret};
@@ -250,7 +251,7 @@ fn run(plan: Plan) {
     let at = |name: &str| folder.0.join(name);
     let mut random = Random(seed);
     let world = Rc::new(World {
-        server: RefCell::new(Server::with(config(&at("first")))),
+        server: RefCell::new(Server::with(config_of(&at("first")))),
         code: RefCell::default(),
         stamps: Cell::new(0),
         removed: RefCell::default(),
@@ -361,7 +362,7 @@ fn run(plan: Plan) {
                 let here = stamps_in(&here.collect::<String>());
                 lost.retain(|stamp| !here.contains(stamp));
             });
-            let new = config(&at("second"));
+            let new = config_of(&at("second"));
             assert_eq!(backup::restore(&new, &to, None).unwrap(), 0);
             world.server.replace(Server::with(new));
             world.each(|device| {
@@ -418,10 +419,66 @@ fn run(plan: Plan) {
     });
     let config = world.server.borrow().cloud.config.clone();
     assert_eq!(repair::check(&config, None).unwrap(), []);
+    if !plan.restore && seed.is_multiple_of(4) {
+        move_away(&world, config_of(&at("other")), &mut random, seed);
+    }
     world.each(|device| {
         let state = device.library.0.borrow();
         state.disk.iter().for_each(Disk::turn_off);
         state.check();
+    });
+}
+
+/// The user takes the account to another server: turns the cloud off on every device, and on again
+/// there. Only the history stays behind.
+fn move_away(world: &World, config: Config, random: &mut Random, seed: u64) {
+    let shown = |device: &Device| {
+        let state = device.library.0.borrow();
+        let notes = state.notes.values();
+        let text: String = notes
+            .map(|n| format!("{} {:?}", n.manifest, n.pages))
+            .collect();
+        (
+            state.notes.keys().copied().collect::<Vec<_>>(),
+            stamps_in(&text),
+        )
+    };
+    let before = shown(world.devices.borrow()[0].as_ref().unwrap());
+    world.removed.borrow_mut().clear();
+    world.server.replace(Server::with(config));
+    let writes = random.chance(50);
+    let mut is_first = true;
+    world.each(|device| {
+        device.api.http.late.clear();
+        device.api.token = None;
+        let access = match std::mem::take(&mut is_first) {
+            true => device.api.register("ann", "horse", None, "one").unwrap().0,
+            false => device.api.sign_in("ann", "horse", "more").unwrap(),
+        };
+        device.library.0.borrow_mut().change_account(&access.key);
+        device.key = access.key;
+        if writes {
+            device.write();
+        }
+    });
+    let sync = |device: &mut Device| assert_eq!(device.sync().unwrap().problem, None);
+    (0..3).for_each(|_| world.each(sync));
+    compare(world, seed);
+    world.with(0, |device| {
+        let mut after = shown(device);
+        if writes {
+            after
+                .1
+                .extend(stamps_in(&device.history(|revision| revision.copy)));
+            after.1.append(&mut world.removed.borrow_mut());
+            let missing: Vec<_> = before.1.difference(&after.1).collect();
+            assert!(
+                missing.is_empty(),
+                "seed {seed}: lost {missing:?} on the way"
+            );
+        } else {
+            assert_eq!(after, before, "seed {seed}");
+        }
     });
 }
 

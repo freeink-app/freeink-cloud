@@ -1,8 +1,8 @@
 //! For the administrator: whether the server is well, and what is written down about requests.
 
-use super::{Answer, App, OfRequest, PATIENCE, RESERVE, Stranger, work};
+use super::{Answer, App, OfRequest, PATIENCE, Stranger, work};
 use crate::objects::free_space;
-use crate::{Cloud, Fault, backup};
+use crate::{Cloud, Fault, RESERVE, backup};
 use axum::Router;
 use axum::body::{Body, HttpBody};
 use axum::extract::{MatchedPath, Request, State};
@@ -23,7 +23,7 @@ pub(super) async fn ready(State(cloud): App, _: Stranger) -> Answer {
         let file = c.new_file();
         std::fs::write(&file, "ready")?;
         std::fs::remove_file(file)?;
-        if free_space(&c.config.data).is_some_and(|free| free < RESERVE) {
+        if c.has_less_than(RESERVE) {
             return Err(Fault::Broken("the disk is full".into()));
         }
         Ok("ready".into_response())

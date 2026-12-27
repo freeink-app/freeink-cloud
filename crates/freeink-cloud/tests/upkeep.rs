@@ -128,7 +128,9 @@ fn an_hour_of_writing_does_not_fill_the_space() {
 #[test]
 fn a_large_word_file_has_a_shorter_history() {
     let folder = Folder::new();
-    let server = Server::new(&folder);
+    let mut config = config(&folder.0);
+    config.quota *= 5;
+    let server = Server::with(config);
     let mut ann = User::new(&server, "ann");
     let [large, small, gone] = [1, 2, 3].map(Uuid::from_u128);
     let begin = (now() / DAY - 100) * DAY;

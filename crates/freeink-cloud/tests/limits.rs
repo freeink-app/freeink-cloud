@@ -191,3 +191,35 @@ fn a_busy_account_does_not_hold_up_the_others() {
         assert!(meanwhile < 6, "Bob had to wait for {meanwhile} of Ann");
     });
 }
+
+#[test]
+fn the_accounts_together_cannot_fill_the_disk() {
+    let folder = Folder::new();
+    let mut config = config(&folder.0);
+    let server = Server::of(Cloud::open(config.clone()).unwrap());
+    User::new(&server, "ann");
+    let there = server.cloud.db.read(|tx| server.cloud.room(tx)).unwrap();
+    let there = there.unwrap().there;
+
+    // Two of them fit, but not three.
+    config.quota = there / 5 * 2;
+    let open = Server::of(Cloud::open(config.clone()).unwrap());
+    config.registration = Registration::Invite;
+    let server = Server::of(Cloud::open(config).unwrap());
+    let invite = server.cloud.new_invite().unwrap();
+    let why = server.cloud.new_invite().unwrap_err().to_string();
+    assert!(why.contains("FREEINK_QUOTA_MB"), "{why}");
+    let mut bob = open.api();
+    refused(
+        bob.register("bob", "horse", None, "").map(drop),
+        Problem::SignIn,
+    );
+    server
+        .api()
+        .register("bob", "horse", Some(invite), "")
+        .unwrap();
+    assert!(server.cloud.set_quota("bob", there).is_err());
+    assert!(server.cloud.set_quota("bob", 1 << 20).unwrap());
+    assert!(!server.cloud.set_quota("eve", 1 << 20).unwrap());
+    server.cloud.new_invite().unwrap();
+}

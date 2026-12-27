@@ -47,6 +47,7 @@ impl Place {
         let mut command = Command::new(env!("CARGO_BIN_EXE_freeink-cloud"));
         command.args(args).env_clear();
         command.env("FREEINK_DATA", self.folder.0.join(data));
+        command.env("FREEINK_QUOTA_MB", "100"); // the disk of a test may be small
         command.env("FREEINK_BIND", format!("127.0.0.1:{}", self.port));
         command
     }
@@ -205,7 +206,7 @@ fn a_server_is_killed_backed_up_and_restored() {
     assert!(
         place
             .done("data", &["accounts"])
-            .starts_with("ann\t0 of 2048 MB")
+            .starts_with("ann\t0 of 100 MB")
     );
 
     // What the server said to have is there after it was killed.

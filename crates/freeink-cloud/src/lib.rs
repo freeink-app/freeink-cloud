@@ -15,12 +15,16 @@ pub mod upkeep;
 use config::Config;
 use db::Db;
 use freeink_sync::wire::{Hash, Problem};
-use objects::Store;
+use objects::{Store, free_space};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
+
+/// Below this much free space, only the database may still grow. Below half of it, only by what
+/// makes room.
+pub const RESERVE: u64 = 512 * 1024 * 1024;
 
 /// Why a request was not done.
 #[derive(Debug)]
@@ -70,6 +74,17 @@ pub struct Cloud {
 }
 
 impl Cloud {
+    /// Whether the server has less space than that left for anything. If the system does not tell,
+    /// it has enough.
+    pub fn has_less_than(&self, bytes: u64) -> bool {
+        let objects = match &self.objects {
+            Store::Folder(folder) => folder,
+            Store::S3(_) => &self.config.data,
+        };
+        let mut places = [&self.config.data, objects].into_iter();
+        places.any(|place| free_space(place).is_some_and(|free| free < bytes))
+    }
+
     /// Opens the data folder for the server, which holds its lock.
     pub fn open(config: Config) -> Result<Self, Fault> {
         std::fs::create_dir_all(config.incoming())?;

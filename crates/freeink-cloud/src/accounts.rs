@@ -1,6 +1,7 @@
 //! Accounts and the devices that are signed in to them.
 
-use crate::{Cloud, Fault, now};
+use crate::objects::{Store, free_space};
+use crate::{Cloud, Fault, RESERVE, now};
 use freeink_sync::crypto::new_kdf;
 use freeink_sync::wire::*;
 use hmac::{Hmac, KeyInit, Mac};
@@ -10,8 +11,11 @@ use std::sync::Arc;
 
 /// A device that did not ask for so long has to sign in again.
 pub const SESSION: i64 = 180 * 24 * 60 * 60;
-const INVITE: i64 = 30 * 24 * 60 * 60;
 const DAY: i64 = 24 * 60 * 60;
+/// How long an invitation is good.
+const INVITE: i64 = 30 * DAY;
+/// How an invitation is called in the list: the start of its hash, because the code is secret.
+const INVITE_NAME: &str = "lower(substr(hex(code), 1, 8))";
 
 /// Who sent a request.
 #[derive(Debug, Clone)]
@@ -79,14 +83,92 @@ fn begin_session(tx: &Transaction, account: i64, device: &str) -> Result<String,
     Ok(token)
 }
 
+/// Bytes that the accounts may take together, with those that are still invited, and bytes that
+/// the disk has for them.
+pub struct Room {
+    pub promised: u64,
+    pub there: u64,
+}
+
 impl Cloud {
     pub fn new_invite(&self) -> Result<String, Fault> {
         let code = secret()?[..24].to_string();
         self.db.write(|tx| {
             let sql = "INSERT INTO invites VALUES (?1, ?2)";
             tx.execute(sql, params![hashed(&code), now()])?;
+            self.demand_room(tx)?;
             Ok(code)
         })
+    }
+
+    /// The names of the open invitations, and the days that they are still good.
+    pub fn invites(&self) -> Result<Vec<(String, i64)>, Fault> {
+        self.db.read(|tx| {
+            let sql = format!(
+                "SELECT {INVITE_NAME}, (created + ?1 - ?2) / 86400 FROM invites
+                 WHERE created > ?2 - ?1 ORDER BY created"
+            );
+            let mut open = tx.prepare(&sql)?;
+            let open = open.query_map([INVITE, now()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(open.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// Takes an invitation back, by its name or its code. Returns whether there was one.
+    pub fn remove_invite(&self, invite: &str) -> Result<bool, Fault> {
+        let sql = format!("DELETE FROM invites WHERE code = ?1 OR {INVITE_NAME} = ?2");
+        let ask = params![hashed(invite), invite];
+        self.db.write(|tx| Ok(tx.execute(&sql, ask)? > 0))
+    }
+
+    /// Returns whether there is such a user.
+    pub fn set_quota(&self, user: &str, bytes: u64) -> Result<bool, Fault> {
+        self.db.write(|tx| {
+            let sql = "SELECT coalesce(quota, ?2) FROM accounts WHERE user = ?1";
+            let before = tx.query_row(sql, params![user, self.config.quota], |r| r.get(0));
+            let Some(before): Option<u64> = before.optional()? else {
+                return Ok(false);
+            };
+            let sql = "UPDATE accounts SET quota = ?2 WHERE user = ?1";
+            tx.execute(sql, params![user, bytes])?;
+            if bytes > before {
+                self.demand_room(tx)?;
+            }
+            Ok(true)
+        })
+    }
+
+    /// `None` if the notes are in S3, or the system does not tell. A tenth of the disk stays free
+    /// for what is not counted: copies of the database, logs and other programs.
+    pub fn room(&self, tx: &Transaction) -> Result<Option<Room>, Fault> {
+        let (Store::Folder(folder), quota) = (&self.objects, self.config.quota) else {
+            return Ok(None);
+        };
+        let sql = "SELECT total(max(bytes, coalesce(quota, ?1))) + ?1 *
+                (SELECT count(*) FROM invites WHERE created > ?2), total(bytes) FROM accounts";
+        let ask = params![quota, now() - INVITE];
+        let numbers = |r: &rusqlite::Row| Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?));
+        let (promised, used) = tx.query_row(sql, ask, numbers)?;
+        Ok(free_space(folder).map(|free| Room {
+            promised: promised as u64,
+            there: ((free + used as u64) / 10 * 9).saturating_sub(RESERVE),
+        }))
+    }
+
+    fn demand_room(&self, tx: &Transaction) -> Result<(), Fault> {
+        match self.room(tx)? {
+            Some(room) if room.promised > room.there => {
+                let gb = |bytes: u64| bytes as f64 / f64::from(1 << 30);
+                Err(Fault::Broken(format!(
+                    "all accounts together could then need {:.1} GB, and the disk has {:.1} GB \
+                     for them. Lower FREEINK_QUOTA_MB, and give more to those who need it with \
+                     `quota`, take back an invitation, or use a larger disk",
+                    gb(room.promised),
+                    gb(room.there)
+                )))
+            }
+            _ => Ok(()),
+        }
     }
 
     pub fn register(&self, new: &Register) -> Result<SignedIn, Fault> {
@@ -129,8 +211,14 @@ impl Cloud {
             if added == 0 {
                 return Err(Fault::Say(Problem::Taken, "This user name is taken"));
             }
+            let account = tx.last_insert_rowid();
+            // An invitation was counted before.
+            if self.config.registration == Registration::Open && self.demand_room(tx).is_err() {
+                let message = "This server has no space for new accounts";
+                return Err(Fault::Say(Problem::SignIn, message));
+            }
             Ok(SignedIn {
-                token: begin_session(tx, tx.last_insert_rowid(), &new.device)?,
+                token: begin_session(tx, account, &new.device)?,
                 key: new.password.key.clone(),
             })
         })
