@@ -329,7 +329,7 @@ What followed:
 2. **Only the new pieces of a large `.docx` are sent**, and fetched. A `.docx` is a ZIP, and pictures stay the same bytes in it. Microsoft [cuts these files at the same places](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-fsshttpd/1cb2efd5-db6f-40fe-aae6-6957666c4e42). In the files above, 37 of 10,141 KB and 73 of 30,116 KB were new.
    - FreeInk 1.17 and 1.18 cannot read these notes. They say that a newer FreeInk is needed and leave them alone. Smaller Word files and all other notes are as before.
    - The server sees which pieces stay the same, and their sizes. It cannot tell what they are.
-   - The first upload needs two requests for each picture of 32 KB or more, and 1000 pieces are the most.
+   - The first upload and the first download need one request for each picture of 32 KB or more, and 1000 at the most.
    - Not checked: whether Word itself leaves the pictures as they are when it saves. If not, the file is sent as a whole that one time.
 
 **Later, if it is needed: a journal of small changes in the app**, as Google Docs and Figma have. A letter is 20 bytes, a pen line 445. 200 edits of text, replayed over the first file, gave the same file in all six tests. But ink is only partly in that journal, an older FreeInk would ignore it, and a file that is read again may get other ids. Only if losing minutes in a power cut turns out to be a problem.
