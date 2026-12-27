@@ -362,12 +362,17 @@ fn a_large_word_file_has_a_shorter_history() {
     let mut ann = User::new(&server, "ann");
     let [large, small, gone] = [1, 2, 3].map(Uuid::from_u128);
     let begin = (now() / DAY - 100) * DAY;
+    // The small one has a large picture, but always the same.
+    let picture = ann.part(MANIFEST, &"p".repeat(1_100_000)).body;
     // Every 12 hours for 30 days, always another file.
     for n in 0..60 {
         for (note, size) in [(large, 1_100_000), (small, 1000), (gone, 1_100_000)] {
             let file = ann.part(MANIFEST, &format!("{note} {n} {}", "x".repeat(size)));
             let mut part = ann.part(MANIFEST, &format!("{note} {n}"));
             part.files = file.body;
+            if note == small {
+                part.files.extend(&picture);
+            }
             ann.push(note, vec![part]).unwrap();
         }
     }

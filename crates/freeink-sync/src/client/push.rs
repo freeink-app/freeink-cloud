@@ -5,11 +5,10 @@ use super::{
 };
 use crate::Error;
 use crate::api::Http;
-use crate::content::{Common, FileRef, Part, file_place, give_ids, pdf_of, pieces, take_pictures};
-use crate::crypto::{Key, PIECE};
+use crate::content::{Common, Part, give_ids, pdf_of, take_pictures};
+use crate::files::FileRef;
 use crate::wire::{Hash, MANIFEST, MAX_PARTS, Problem, Push, PushPart};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -281,17 +280,17 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         Err(Error::Offline("objects get lost".into()))
     }
 
-    fn piece(
+    fn read(
         &self,
         note: Uuid,
         file: &str,
-        n: usize,
         picture: Option<&Vec<u8>>,
+        from: u64,
+        len: usize,
     ) -> Result<Vec<u8>, Error> {
-        let from = n * PIECE;
         match picture {
-            Some(bytes) => Ok(bytes[from..bytes.len().min(from + PIECE)].to_vec()),
-            None => self.library.read_file(note, file, from as u64, PIECE),
+            Some(bytes) => Ok(bytes[from as usize..][..len].to_vec()),
+            None => self.library.read_file(note, file, from, len),
         }
     }
 
@@ -302,23 +301,21 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         n: usize,
         picture: Option<&Vec<u8>>,
     ) -> Result<Vec<u8>, Error> {
-        let to = self
-            .library
-            .file_ref(file)?
-            .ok_or(Error::Damaged("a file"))?;
-        let piece = match self.piece(note, file, n, picture) {
+        let to = self.library.file_ref(file)?;
+        let pieces = to.ok_or(Error::Damaged("a file"))?.pieces()?;
+        let piece = &pieces[n];
+        match self.read(note, file, picture, piece.from, piece.size) {
             Err(Error::Damaged(_)) => {
                 // The server came back from a backup without it, and here it was deleted.
                 self.library.set_file_ref(file, None)?;
                 let again = "Try again".into();
-                return Err(Error::Refused(Problem::Conflict, again, Vec::new()));
+                Err(Error::Refused(Problem::Conflict, again, Vec::new()))
             }
-            piece => piece?,
-        };
-        Ok(Key::from_text(&to.key)?.seal(&file_place(n, pieces(to.size)), &piece))
+            content => Ok(piece.seal(&content?)),
+        }
     }
 
-    /// Where a file is or will be on the server. Reads the file twice, but only the first time.
+    /// Where a file is or will be on the server. Reads the file only the first time.
     fn file_ref(
         &mut self,
         note: Uuid,
@@ -334,22 +331,8 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 (self.library.file_size(note, file)?).ok_or(Error::Damaged("a file is missing"))?
             }
         };
-        let count = pieces(size);
-        let mut content = Sha256::new();
-        for n in 0..count {
-            content.update(self.piece(note, file, n, picture)?);
-        }
-        let key = self.key.of_file(Hash(content.finalize().into()));
-        let mut objects = Vec::new();
-        for n in 0..count {
-            let piece = self.piece(note, file, n, picture)?;
-            objects.push(Hash::of(&key.seal(&file_place(n, count), &piece)));
-        }
-        let to = FileRef {
-            key: key.to_text(),
-            size,
-            objects,
-        };
+        let read = |from, len| self.read(note, file, picture, from, len);
+        let to = FileRef::new(self.key, size, read)?;
         self.library.set_file_ref(file, Some(&to))?;
         Ok(to)
     }

@@ -4,7 +4,7 @@
 use freeink_sync::content::{Part, give_ids, page_ids};
 use freeink_sync::crypto::{Key, password_key, recovery_key};
 use freeink_sync::merge;
-use freeink_sync::wire::{Hash, Kdf, Lock};
+use freeink_sync::wire::{Hash, Kdf, Lock, MANIFEST};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use uuid::Uuid;
@@ -39,15 +39,15 @@ fn vectors_fit() {
 
     let part = &all["part"];
     let [note, id, rev] = ["note", "part", "rev"].map(|name| read(&part[name]));
-    let key = account.of_note(note);
-    assert_eq!(part["note_key"], key.to_text());
+    let note_key = account.of_note(note);
+    assert_eq!(part["note_key"], note_key.to_text());
     let objects: Vec<_> = part["objects"]
         .as_array()
         .unwrap()
         .iter()
         .map(bytes)
         .collect();
-    let content = Part::open(&objects, &key, note, id, rev).unwrap();
+    let content = Part::open(&objects, &note_key, note, id, rev).unwrap();
     assert_eq!(content, read(&part["content"]));
 
     let file = &all["file"];
@@ -58,6 +58,20 @@ fn vectors_fit() {
     let object = key.seal(b"file\0\0\0\0\0\0\0\x01", &content);
     assert_eq!(object, bytes(&file["object"]));
     assert_eq!(file["name"], Hash::of(&object).to_string());
+
+    // A large Word file, whose pieces have keys of their own.
+    let word = &all["word_file"];
+    let objects = word["objects"].as_array().unwrap();
+    let objects: Vec<_> = objects.iter().map(bytes).collect();
+    let content = Part::open(&objects, &note_key, note, MANIFEST, rev).unwrap();
+    assert_eq!(content, read(&word["content"]));
+    let to = &word["content"]["files"]["w"];
+    for (n, piece) in word["pieces"].as_array().unwrap().iter().enumerate() {
+        let key = account.of_file(Hash::of(&bytes(piece)));
+        assert_eq!(to["parts"][n]["key"], key.to_text());
+        let object = key.seal(b"file\0\0\0\0\0\0\0\x01", &bytes(piece));
+        assert_eq!(to["objects"][n], Hash::of(&object).to_string());
+    }
 
     let mut page = all["ids"]["before"].clone();
     give_ids(&mut page);

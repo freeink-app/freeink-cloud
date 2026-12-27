@@ -6,6 +6,44 @@
   "name": "f5833a28c21f80b77825d08037bd81d3d7d2107c87c20974b81384f7e962b710",
   "object": "0176b3bd61f7bf2a4a6bbdda414516367474f61f7d62a5515b56f4ad0bda4235035c5516afb63540a67057320d88cfc247468105058c"
  },
+ "word_file": {
+  "content": {
+   "doc": {
+    "created": 1,
+    "pages": [],
+    "title": "Bài tập",
+    "word": "w"
+   },
+   "files": {
+    "w": {
+     "objects": [
+      "84628e4830ec1b0f5fe163dfaaa7601becdfd9b8dc2ddace39c014c1c5dd73c6",
+      "f69431c42c298a6dac343266bc20d74af9f07852af3691c36a2d5009a77a7eea"
+     ],
+     "parts": [
+      {
+       "key": "_fqaSIgsVdTXNk5ZJAjzThOPpI5gLE4Dgsoxa3Yxi9A",
+       "size": 6
+      },
+      {
+       "key": "l8WFkoA0Pfe2SvlZF3szz9gm1l6eTy5f-RzqdBh_AOw",
+       "size": 3
+      }
+     ],
+     "size": 9
+    }
+   },
+   "format": 2,
+   "modified": 1800000000000
+  },
+  "objects": [
+   "01daeb6c6b4a0d3278d5d5a14f2256d0a5e5f287f09ef726ba59321acd99e30c7a72d6da6ddeed9acad6af7974a44c9247009b22b925948c4a819845f4b217558134a0f6307123dea713eee7f2d023bfb71f596882003456c08e7c06e648eb6eac7860b41996c61f3add9baac2659f3cc78931e8b400fdecad7405d86e13e8e492a82253c9aa83ccaa03ee34c463951367719d26efa04942fb276117927101f09e4ec83a319846972140ba47a436521305d605216875dd0f034a6d60f4dbe7aeeef1353bef83f4b1c31120ce60da8da16890eae1d05fe1600c3c17ca3d4a10765086d2e24168d3b896c78e97cbf266a608250dd38a44d0ecd796a7f6acb80f1ace5ef3c0b1140c7c5b1d947c67322e86f82a8360337ce9f7d18e46245fec582967b04a199335f7a1c504dd4feb3d1f987862d05d192e5d5657a15b0b5e92bc0bc3ba5f1b861b3e82bee831835c9e251148f7412be10a6b87b60ab20472cc6c7aae368b73e035f5dc86"
+  ],
+  "pieces": [
+   "504b206f6e65",
+   "74776f"
+  ]
+ },
  "ids": {
   "after": {
    "items": [

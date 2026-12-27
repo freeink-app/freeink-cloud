@@ -3,8 +3,9 @@
 use crate::Device;
 use crate::common::library::{Note, Program, Shared, page_ids};
 use crate::common::{Folder, Server};
+use crate::writer::large_word_file;
 use freeink_sync::Error;
-use freeink_sync::api::{Api, Secret};
+use freeink_sync::api::{Api, Http, Request, Secret};
 use freeink_sync::client::{Client, Library};
 use freeink_sync::crypto::Key;
 use freeink_sync::wire::MANIFEST;
@@ -64,9 +65,24 @@ fn text(page: &Value) -> String {
     page["text"].as_str().unwrap().into()
 }
 
+/// Counts what is sent and received.
+struct Line<'a> {
+    server: &'a Server,
+    bytes: usize,
+}
+
+impl Http for Line<'_> {
+    fn send(&mut self, r: Request) -> Result<(u16, Vec<u8>), String> {
+        self.bytes += r.body.len();
+        let (status, answer) = (&mut &*self.server).send(r)?;
+        self.bytes += answer.len();
+        Ok((status, answer))
+    }
+}
+
 struct Computer<'a> {
     library: Shared,
-    api: Api<&'a Server>,
+    api: Api<Line<'a>>,
     key: Key,
 }
 
@@ -74,7 +90,7 @@ const NOTE: Uuid = Uuid::from_u128(1);
 
 impl<'a> Computer<'a> {
     fn new(server: &'a Server, is_first: bool) -> Self {
-        let mut api = server.api();
+        let mut api = Api::new(Line { server, bytes: 0 }, None);
         let access = match is_first {
             true => api.register("ann", "horse", None, "one").unwrap().0,
             false => api.sign_in("ann", "horse", "two").unwrap(),
@@ -83,7 +99,7 @@ impl<'a> Computer<'a> {
         Self { library, api, key }
     }
 
-    fn client<T>(&mut self, work: impl FnOnce(&mut Client<Shared, &Server>) -> T) -> T {
+    fn client<T>(&mut self, work: impl FnOnce(&mut Client<Shared, Line<'a>>) -> T) -> T {
         let mut client = Client {
             library: &mut self.library,
             api: &mut self.api,
@@ -124,6 +140,19 @@ impl<'a> Computer<'a> {
             state.files.insert(file, b"a file".to_vec());
         }
         state.save(NOTE, changed.into_iter().chain([MANIFEST]));
+    }
+
+    fn write_word(&mut self, file: &str, bytes: Vec<u8>) {
+        let mut state = self.library.0.borrow_mut();
+        state.files.insert((NOTE, file.into()), bytes);
+        state.notes.get_mut(&NOTE).unwrap().manifest["word"] = file.into();
+        state.save(NOTE, [MANIFEST]);
+    }
+
+    fn word_of(&self, note: Uuid) -> Vec<u8> {
+        let state = self.library.0.borrow();
+        let file = state.notes[&note].manifest["word"].as_str().unwrap();
+        state.files[&(note, file.into())].clone()
     }
 
     /// Of every version, and whether it lost a conflict.
@@ -238,4 +267,35 @@ fn a_note_has_a_page_after_both_sides_deleted_some() {
         assert_eq!(computer.texts(NOTE), ["a", "b"]);
         assert!(!computer.library.0.borrow().has_work());
     }
+}
+
+#[test]
+fn only_what_changed_in_a_large_word_file_is_sent() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let mut both = [true, false].map(|n| Computer::new(&server, n));
+    let texts = ["one ".repeat(10_000), "two and more ".repeat(5_000)];
+    let [old, new] = texts.map(|text| large_word_file(text, "abc"));
+    both[0].write(&[(11, "a")]);
+    both[0].write_word("old", old.clone());
+    both.iter_mut().for_each(Computer::sync);
+    assert!(both.iter().all(|c| c.api.http.bytes > old.len()));
+    both[0].write_word("new", new.clone());
+    for computer in &mut both {
+        computer.api.http.bytes = 0;
+        computer.sync();
+        assert!(computer.word_of(NOTE) == new);
+        // The text has 65 KB.
+        let bytes = computer.api.http.bytes;
+        assert!((65_000..70_000).contains(&bytes), "{bytes}");
+    }
+    // The pictures are here, and only the old text comes from the server.
+    both[1].api.http.bytes = 0;
+    let back = both[1].bring_back(0);
+    assert!(both[1].word_of(back) == old);
+    let bytes = both[1].api.http.bytes;
+    assert!((40_000..50_000).contains(&bytes), "{bytes}");
+    both[1].sync();
+    both[0].sync();
+    assert!(both[0].word_of(back) == old);
 }

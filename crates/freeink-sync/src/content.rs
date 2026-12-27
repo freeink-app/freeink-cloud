@@ -2,6 +2,7 @@
 
 use crate::Error;
 use crate::crypto::{Key, PIECE};
+use crate::files::FileRef;
 use crate::merge::{same, weave};
 use crate::wire::Hash;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
@@ -14,19 +15,13 @@ use std::io::{Read, Write};
 use uuid::Uuid;
 
 /// Raise it when an older client would misread a part, not for a new field or kind of item.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
+/// Of all parts that programs from before `FileRef::parts` can read, too.
+const FIRST_FORMAT: u32 = 1;
 /// The largest page or manifest. A damaged one must not fill the memory.
 const MAX_PART: u64 = 512 * 1024 * 1024;
 /// Smaller pictures stay in their page: a file of its own costs two requests.
 const PICTURE: usize = 32 * 1024;
-
-/// Where the objects of a PDF, Word file or picture are, and the key for them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct FileRef {
-    pub key: String,
-    pub size: u64,
-    pub objects: Vec<Hash>,
-}
 
 /// A page or manifest with what belongs to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,8 +54,9 @@ fn place(note: Uuid, part: Uuid, rev: Uuid, n: usize, count: usize) -> Vec<u8> {
 
 impl Part {
     pub fn new(doc: Value, files: BTreeMap<String, FileRef>, modified: i64) -> Self {
+        let is_first = files.values().all(|file| file.parts.is_empty());
         Self {
-            format: FORMAT,
+            format: if is_first { FIRST_FORMAT } else { FORMAT },
             modified,
             files,
             doc,
@@ -112,18 +108,6 @@ impl Part {
         }
         serde_json::from_slice(&json).map_err(read)
     }
-}
-
-/// Where a piece of a file belongs.
-pub(crate) fn file_place(n: usize, count: usize) -> Vec<u8> {
-    let mut place = b"file".to_vec();
-    place.extend((n as u32).to_be_bytes());
-    place.extend((count as u32).to_be_bytes());
-    place
-}
-
-pub(crate) fn pieces(size: u64) -> usize {
-    size.div_ceil(PIECE as u64) as usize
 }
 
 fn items(page: &Value) -> &[Value] {

@@ -8,8 +8,9 @@ mod schema;
 
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, LocalNote, Position, Record};
-use freeink_sync::content::{Common, FileRef, give_ids, page_ids};
+use freeink_sync::content::{Common, give_ids, page_ids};
 use freeink_sync::crypto::Key;
+use freeink_sync::files::FileRef;
 use freeink_sync::merge::same;
 use freeink_sync::wire::MANIFEST;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
