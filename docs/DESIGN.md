@@ -84,6 +84,7 @@ Pull:
 - Deleting leaves a **permanent mark**: a revision without content, for the note and for each page. It never expires, so a device that was away for years learns of it instead of bringing the note back.
 - **Clients wait for news**: `changes` with `wait=25` is answered when another device pushes, or after 25 s. It is a usual request, so every proxy knows it, and one that is cut is simply asked again. WebSockets and server-sent events would save some requests, but need code of their own on both sides, and some proxies hold them back.
 - While they wait, the server does not touch the database: a push wakes the requests of its account. At most 20 of one account wait. An open one takes 36 KB of memory (2,000 of them 70 MB, and 0.3 % of one core).
+- One account cannot hold up the others: its requests use the database one after the other. The daily clean-up goes in steps of at most 500 versions and leaves half of the time to requests. With 100,000 versions of one account, another one waited 0.45 s at worst before, and under 0.1 s now.
 - A client that hears of a push then looks for changes as always. Without `max_wait` in `GET /v1/server`, the server is older, and the client asks now and then.
 
 Merge, on the client, from common version, local and remote:
@@ -105,6 +106,7 @@ Interruptions:
 
 Unknown data:
 - Unknown fields are merged back from the last synced text before a push. The client also keeps what the program made of that text, so they survive an update of the program that knows more of them.
+- A known limit: right after such an update, and before the next look for changes, the program shows no value for a new field. If the user sets one then, it replaces the one from another device without a warning. The old one is still in the history. This is never ink: items that the program did not know come back whole.
 - Unknown items are held back from the app, kept, and never treated as deleted. The user is asked to update.
 
 ## 5. Encryption
@@ -173,7 +175,8 @@ Backups do not depend on sync:
 - `freeink-cloud backup` writes a consistent database copy, then copies new objects to a second place with other credentials. Deletions there wait 35 days.
 - One damaged object does not stop a backup. It counts as not complete, says so in the log and at `/health/backup`, and gets the object as soon as it is there again.
 - Targets for the official service: lose at most 1 h of server data, be back within 2 h.
-- After a restore, the era differs, and clients send again what the server lacks. So a server must be set back with `restore`, not with a copy of its disk.
+- After a restore, the era differs, and clients send again what the server lacks. So a server must be set back with `restore`, or with `repair` if there is only an old copy of its disk.
+- The server reads each of its objects once a week and mends it from the backup. In S3, the company does that.
 
 ## 9. Technology
 

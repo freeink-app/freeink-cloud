@@ -32,12 +32,7 @@ fn nobody_reaches_the_data_of_somebody_else() {
         .filter_map(|rest| rest.split('"').nth(1))
         .collect();
     let mut tried = BTreeSet::from(["/v1/server", "/v1/accounts", "/v1/kdf", "/v1/sessions"]);
-    tried.extend([
-        "/health/live",
-        "/health/ready",
-        "/health/backup",
-        "/metrics",
-    ]);
+    tried.extend(["/health/live", "/health/ready", "/health/backup"]);
     let mut ask = |route, method: &str, path: String, body: String| {
         tried.insert(route);
         let (status, _) = server.send(method, &path, None, body.clone());

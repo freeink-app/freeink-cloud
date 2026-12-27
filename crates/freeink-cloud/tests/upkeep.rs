@@ -4,7 +4,7 @@ mod common;
 
 use common::user::{DAY, User, deleted, json, proof, refused, space};
 use common::{Folder, Server, config};
-use freeink_cloud::{Cloud, backup, now};
+use freeink_cloud::{Cloud, now, repair};
 use freeink_sync::wire::*;
 use uuid::Uuid;
 
@@ -58,7 +58,7 @@ fn history_gets_thinner_and_keeps_what_was_good() {
     // What no version needs goes, too.
     server.cloud.upkeep(year + 100 * DAY).unwrap();
     assert_eq!(ann.api.account().unwrap().bytes, space(1, 2));
-    assert_eq!(backup::check(&server.cloud.config).unwrap(), 0);
+    assert_eq!(repair::check(&server.cloud.config, None).unwrap(), []);
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn an_hour_of_writing_does_not_fill_the_space() {
     );
     assert_eq!((pages.len(), others), (19, [3, 2, 2]));
     assert_eq!(before - after, space(361 - 19, 0));
-    assert_eq!(backup::check(&server.cloud.config).unwrap(), 0);
+    assert_eq!(repair::check(&server.cloud.config, None).unwrap(), []);
 }
 
 #[test]
@@ -290,4 +290,31 @@ fn objects_wait_a_week_for_their_push() {
     server.cloud.upkeep(now() + 2 * DAY).unwrap();
     assert!(!stray.exists());
     assert_eq!(ann.api.get(Hash::of(b"slow")).unwrap(), b"slow");
+}
+
+#[test]
+fn a_clock_that_is_wrong_does_not_remove_the_history() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let mut ann = User::new(&server, "ann");
+    let [note, page] = [1, 2].map(Uuid::from_u128);
+    ann.write(note, page, "old");
+    ann.write(note, page, "new");
+    let begin = now();
+    server.cloud.take_care(begin).unwrap();
+    let years = begin + 3000 * DAY;
+    for minutes in [0, 1, 11, 60, 23 * 60] {
+        server.cloud.take_care(years + minutes * 60).unwrap();
+    }
+    assert_eq!(ann.history(note, page), ["new", "old"]);
+    // It is right again, and everything goes on.
+    server.cloud.take_care(begin + 2 * DAY).unwrap();
+    assert_eq!(ann.history(note, page), ["new", "old"]);
+    server.cloud.take_care(begin + 20 * DAY).unwrap();
+    server.cloud.take_care(begin + 40 * DAY).unwrap();
+    server.cloud.take_care(begin + 60 * DAY).unwrap();
+    server.cloud.take_care(begin + 85 * DAY).unwrap();
+    assert_eq!(ann.history(note, page), ["new", "old"]);
+    server.cloud.take_care(begin + 100 * DAY).unwrap();
+    assert_eq!(ann.history(note, page), ["new"]);
 }

@@ -7,7 +7,7 @@ mod common;
 use common::user::{User, proof, refused};
 use common::{Folder, Server, config};
 use freeink_cloud::objects::Store;
-use freeink_cloud::{backup, now};
+use freeink_cloud::{backup, now, repair};
 use freeink_sync::wire::*;
 use std::process::Command;
 use uuid::Uuid;
@@ -79,7 +79,7 @@ fn a_server_lives_in_a_bucket_and_comes_back_from_one() {
     let to = format!("{place}/backup");
     assert_eq!(backup::backup(&server.cloud.config, &to).unwrap().new, 2);
     assert_eq!(backup::restore(&config("second"), &to, None).unwrap(), 0);
-    assert_eq!(backup::check(&config("second")).unwrap(), 0);
+    assert_eq!(repair::check(&config("second"), None).unwrap(), []);
 
     assert_eq!(ann.history(note, page), ["new", "old"]);
     let delete = serde_json::to_vec(&DeleteAccount {
@@ -93,7 +93,7 @@ fn a_server_lives_in_a_bucket_and_comes_back_from_one() {
     server.cloud.clear_deleted_accounts().unwrap();
     let mut none = |name: &str, _| panic!("{name} is left");
     server.cloud.objects.list("1", &mut none).unwrap();
-    assert_eq!(backup::check(&config("second")).unwrap(), 0);
+    assert_eq!(repair::check(&config("second"), None).unwrap(), []);
 }
 
 #[test]

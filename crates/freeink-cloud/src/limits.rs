@@ -45,15 +45,25 @@ pub fn network(ip: IpAddr) -> IpAddr {
 pub const AT_ONCE: usize = 40;
 
 /// A request of an account that is not over yet.
-pub struct Busy(Arc<Mutex<HashMap<i64, usize>>>, i64);
+pub struct Busy {
+    all: Arc<Mutex<HashMap<i64, AtOnce>>>,
+    account: i64,
+    pub turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Default)]
+struct AtOnce {
+    count: usize,
+    turn: Arc<tokio::sync::Mutex<()>>,
+}
 
 impl Drop for Busy {
     fn drop(&mut self) {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = all.get_mut(&self.1) {
-            *count -= 1;
-            if *count == 0 {
-                all.remove(&self.1);
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(of_account) = all.get_mut(&self.account) {
+            of_account.count -= 1;
+            if of_account.count == 0 {
+                all.remove(&self.account);
             }
         }
     }
@@ -64,7 +74,7 @@ pub struct Limits {
     /// For tests, which are faster than any user.
     pub off: bool,
     left: Mutex<HashMap<Who, (f64, Instant)>>,
-    busy: Arc<Mutex<HashMap<i64, usize>>>,
+    busy: Arc<Mutex<HashMap<i64, AtOnce>>>,
 }
 
 const TOO_MANY: Fault = Fault::Say(
@@ -79,12 +89,16 @@ impl Limits {
 
     pub fn begin(&self, account: i64) -> Result<Busy, Fault> {
         let mut all = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = all.entry(account).or_default();
-        if *count >= AT_ONCE {
+        let of_account = all.entry(account).or_default();
+        if of_account.count >= AT_ONCE {
             return Err(TOO_MANY);
         }
-        *count += 1;
-        Ok(Busy(self.busy.clone(), account))
+        of_account.count += 1;
+        Ok(Busy {
+            all: self.busy.clone(),
+            account,
+            turn: of_account.turn.clone(),
+        })
     }
 
     fn check_at(&self, who: Who, now: Instant) -> Result<(), Fault> {

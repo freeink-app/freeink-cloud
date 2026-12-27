@@ -6,6 +6,7 @@ use freeink_sync::wire::*;
 use hmac::{Hmac, KeyInit, Mac};
 use rusqlite::{OptionalExtension, Transaction, params};
 use sha2::Sha256;
+use std::sync::Arc;
 
 /// A device that did not ask for so long has to sign in again.
 pub const SESSION: i64 = 180 * 24 * 60 * 60;
@@ -18,6 +19,9 @@ pub struct Caller {
     pub account: i64,
     pub session: i64,
     pub device: String,
+    /// The requests of an account use the database one after the other, so that a busy one does not
+    /// hold up the others.
+    pub turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Only the hash of a secret is stored. All of them are long and random, so a fast one will do.
@@ -177,6 +181,7 @@ impl Cloud {
                     account: r.get(0)?,
                     session: r.get(1)?,
                     device: r.get(2)?,
+                    turn: Arc::default(),
                 };
                 Ok((caller, r.get::<_, i64>(3)?))
             };

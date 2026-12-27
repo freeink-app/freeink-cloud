@@ -258,6 +258,8 @@ pub fn write(world: &World, library: &Shared, random: &mut Random, program: &Pro
         doc.as_object_mut().unwrap().remove("mood");
         doc["items"] = items.into();
     } else if random.chance(5) {
+        // Right after an update, the program does not show yet which one is there.
+        world.remove(&synced["mood"]);
         replace(world, &mut doc["mood"]);
     }
     if doc.get("pdf").is_some() && random.chance(30) {

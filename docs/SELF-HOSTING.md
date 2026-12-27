@@ -84,7 +84,7 @@ freeink-cloud backup s3://bucket/freeink
 - Give the backup a key of its own that cannot delete, if your company offers it. The server then says in the log that old backups could not be removed, and all is well. Remove old files with a rule of the bucket, but **never files under `objects/`**: an old one may be needed by the newest backup.
 - A backup that fails is tried again after an hour. If objects are missing or damaged on the server, the backup has everything else, and says that it is not complete.
 
-`freeink-cloud check` reads every object and tells what is missing or damaged. Try to restore a backup now and then: one that was never tried is none.
+The server looks at every object in its data folder once a week, and fetches one that is missing or damaged from the backup. `freeink-cloud check` does the same at once. `freeink-cloud check <place>` reads a whole backup and tells what it lacks. Still, try to restore one now and then: a backup that was never tried is none.
 
 ## Restore
 
@@ -106,7 +106,7 @@ It takes the newest copy. `restore <place> db/<time>.db` takes an older one.
 
 Then all devices have to sign in again. They notice that the server came back from a backup, and send what it lacks. So only notes are lost that no device has any more. If objects are missing in the backup, the command says how many, and restores everything else.
 
-**Do not set a server back with a snapshot of the disk or by copying the data folder.** The devices cannot notice that, and may take old pages for new ones. Always use `restore`.
+**Never just start a server with an old data folder,** such as a snapshot of the disk. The devices cannot notice that, and may take old pages for new ones. If there is nothing else, stop the server and run `freeink-cloud repair` before it starts again. It is also for objects that are lost and in no backup. The devices then compare everything, as after `restore`, and send what they still have.
 
 ## Upgrade
 
@@ -123,10 +123,10 @@ To go back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal` and
 ## Watch it
 
 - `/health/live` answers when the program runs, and `/health/ready` when database and disk work and at least 512 MB are free. Below that, uploads are refused, and below 256 MB all changes but deletions, so that the database never runs out of room.
-- `/health/backup` answers with 200 if the last complete backup is younger than two days, and with 503 otherwise.
+- `/health/backup` answers with 200 if the last complete backup is younger than two days, and with 503 otherwise. Also with 503 if objects are lost that no backup has: run `check` to see them, and `repair`.
 - **Set an alarm from outside**, with any service that asks an address every few minutes and writes to you: one for `/health/ready` (the server is down, or its disk is full) and one for `/health/backup`. The addresses are public and tell nothing else.
 - `/metrics` has requests and times by route, accounts, bytes, free space, and `freeink_last_backup_seconds`, for Prometheus.
-- The log is JSON on the standard error, and Docker keeps the last 50 MB. It has routes, status and times, and no names, addresses or content. Requests that came too often are only in the metrics. A user can tell you the `x-request-id` of a failed request. Caddy has no access log unless you add one.
+- The log is JSON on the standard error, and Docker keeps the last 50 MB. It has routes, status and times, and no names, addresses or content. Requests that came too often are only in the metrics. If the clock makes a jump of more than a month, the server says so there and removes nothing old for a day. Then set the clock right. A user can tell you the `x-request-id` of a failed request. Caddy has no access log unless you add one.
 
 ## What you can see, and must protect
 

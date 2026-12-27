@@ -10,7 +10,7 @@ use crate::upkeep::count_bytes;
 use crate::{Fault, now};
 use freeink_sync::wire::{Digest, Hash, MAX_OBJECT};
 use rusqlite::{Connection, params};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
@@ -20,9 +20,11 @@ const OVERLAP: i64 = 60 * 60;
 const DAY: i64 = 24 * 60 * 60;
 /// When the last backup was written that lacks nothing.
 pub const COMPLETE: &str = "backup complete";
+/// Whether a part of the objects has some that are bad, and not in the backup either.
+pub const DAMAGED: &str = "damaged ";
 
 /// The databases of a backup and their times, oldest first.
-fn copies(place: &Store) -> Result<Vec<(i64, String)>, Fault> {
+pub(crate) fn copies(place: &Store) -> Result<Vec<(i64, String)>, Fault> {
     let mut copies = Vec::new();
     place.list("db", &mut |name, _| {
         let time = name.strip_prefix("db/").and_then(|n| n.strip_suffix(".db"));
@@ -33,19 +35,19 @@ fn copies(place: &Store) -> Result<Vec<(i64, String)>, Fault> {
     Ok(copies)
 }
 
-fn in_backup(account: i64, hash: &Hash) -> String {
+pub(crate) fn in_backup(account: i64, hash: &Hash) -> String {
     format!("objects/{}", name(account, hash))
 }
 
 /// Writes a file completely, and to the disk.
-fn save(mut from: impl io::Read, to: &Path) -> io::Result<()> {
+pub(crate) fn save(mut from: impl io::Read, to: &Path) -> io::Result<()> {
     let mut file = File::create(to)?;
     io::copy(&mut from, &mut file)?;
     file.sync_all()
 }
 
 /// An object as it was sent. `None` if it is missing or damaged.
-fn read(store: &Store, name: &str, hash: &Hash) -> io::Result<Option<Vec<u8>>> {
+pub(crate) fn read(store: &Store, name: &str, hash: &Hash) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     let read = store.get(name).and_then(|object| match object {
         Some(object) => object.take(MAX_OBJECT as u64 + 1).read_to_end(&mut bytes),
@@ -161,9 +163,13 @@ fn copy_objects(
     Ok((new, bad))
 }
 
-/// Says so if there was no complete backup for too long.
+/// Says so if notes are in danger: there was no complete backup for too long, or something is lost.
 pub fn is_late(config: &Config, db: &Db) -> Result<Option<String>, Fault> {
     let late = (2 * DAY).max(2 * config.backup_every);
+    let sql = "SELECT 1 FROM done WHERE name LIKE ?1 || '%' AND at > 0";
+    if db.read(|tx| Ok(tx.prepare(sql)?.exists([DAMAGED])?))? {
+        return Ok(Some("objects are missing or damaged".into()));
+    }
     let is_there = db.was_done(COMPLETE, late, now())?;
     let why = format!(
         "there was no complete backup in the last {} days",
@@ -264,7 +270,7 @@ pub fn restore(config: &Config, from: &str, copy: Option<&str>) -> Result<u64, F
 
 /// Removes revisions whose objects are lost. An older one takes the place of the newest, and the
 /// digest shows the clients that they have something that the server needs.
-fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
+pub(crate) fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
     let tx = conn.unchecked_transaction()?;
     tx.pragma_update(None, "defer_foreign_keys", true)?;
     for (account, hash) in objects {
@@ -288,7 +294,10 @@ fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
                 AND r.note = revisions.note AND r.part = revisions.part)",
         [],
     )?;
-    let mut digests = std::collections::BTreeMap::<i64, Digest>::new();
+    let mut stmt = tx.prepare("SELECT id FROM accounts")?;
+    let accounts = stmt.query_map([], |r| Ok((r.get(0)?, Digest::default())))?;
+    let mut digests = accounts.collect::<Result<BTreeMap<i64, _>, _>>()?;
+    drop(stmt);
     let mut stmt = tx.prepare("SELECT account, rev FROM revisions WHERE until IS NULL")?;
     let newest = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     for row in newest {
@@ -296,38 +305,12 @@ fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), Fault> {
         digests.entry(account).or_default().flip(rev);
     }
     drop(stmt);
-    let mut accounts = tx.prepare("SELECT id FROM accounts")?;
-    for account in accounts.query_map([], |r| r.get(0))? {
-        count_bytes(&tx, account?)?;
-    }
-    drop(accounts);
     for (account, digest) in digests {
+        count_bytes(&tx, account)?;
         let sql = "UPDATE accounts SET digest = ?2 WHERE id = ?1";
         tx.execute(sql, params![account, digest.0])?;
     }
     db::begin_era(&tx)?;
     tx.commit()?;
     Ok(())
-}
-
-/// Looks at every object. Returns how many are missing or damaged.
-pub fn check(config: &Config) -> Result<u64, Fault> {
-    let conn = db::open_to_read(&config.data.join(db::FILE))?;
-    let answer: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    if answer != "ok" {
-        return Err(Fault::Broken(format!("the database is damaged: {answer}")));
-    }
-    let objects = Store::open(&config.objects)?;
-    let mut stmt = conn.prepare("SELECT account, hash FROM objects")?;
-    let all = stmt.query_map([], |r| Ok((r.get(0)?, Hash(r.get(1)?))))?;
-    let mut bad = 0;
-    for row in all {
-        let (account, hash): (i64, Hash) = row?;
-        let name = name(account, &hash);
-        if read(&objects, &name, &hash)?.is_none() {
-            println!("{name}");
-            bad += 1;
-        }
-    }
-    Ok(bad)
 }

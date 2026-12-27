@@ -1,6 +1,6 @@
 use freeink_cloud::accounts::remove_account;
 use freeink_cloud::config::Config;
-use freeink_cloud::{Cloud, Fault, backup, http, now};
+use freeink_cloud::{Cloud, Fault, backup, http, now, repair};
 use rusqlite::{OptionalExtension, params};
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
@@ -19,7 +19,10 @@ const HELP: &str = "The FreeInk Cloud server. Settings come from the environment
   freeink-cloud delete <user>           Delete an account and its notes
   freeink-cloud backup [place]          Back up to a folder or s3://bucket/folder
   freeink-cloud restore <place> [copy]  Bring back a backup into an empty data folder
-  freeink-cloud check                   Look for missing and damaged objects
+  freeink-cloud check                   Look at every object, and fetch bad ones from the backup
+  freeink-cloud check <place>           Look whether a backup has everything
+  freeink-cloud repair                  After a loss that `check` could not mend, or when the data
+                                        folder is an old copy: let the devices send what is missing
   freeink-cloud health                  Ask the running server whether it is well";
 
 fn main() -> ExitCode {
@@ -85,15 +88,14 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             println!("Restored. {missing} objects were missing in the backup.");
             Ok(())
         }
-        ["check"] => match backup::check(&config)? {
-            0 => {
-                println!("Everything is there.");
-                Ok(())
-            }
-            bad => Err(Fault::Broken(format!(
-                "{bad} objects are missing or damaged"
-            ))),
-        },
+        ["check"] => all_there(repair::check(&config, None)?.len() as u64),
+        ["check", place] => all_there(repair::check_backup(&config, place)?),
+        ["repair"] => {
+            let _lock = lock(&config)?;
+            let lost = repair::repair(&config)?;
+            println!("Done. {lost} objects are lost. The devices send what they still have.");
+            Ok(())
+        }
         ["health"] => {
             let url = format!("http://127.0.0.1:{}/health/ready", config.bind.port());
             let answer = ureq::get(&url).call();
@@ -104,6 +106,15 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             Ok(())
         }
     }
+}
+
+fn all_there(bad: u64) -> Result<(), Fault> {
+    if bad > 0 {
+        let why = format!("{bad} objects are missing or damaged");
+        return Err(Fault::Broken(why));
+    }
+    println!("Everything is there.");
+    Ok(())
 }
 
 fn found_user(found: bool) -> Result<(), Fault> {
