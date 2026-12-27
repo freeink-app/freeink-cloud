@@ -112,19 +112,28 @@ pub fn turn_on(conn: &Connection, leave_out: &[Uuid]) -> rusqlite::Result<()> {
 }
 
 /// Gives notes the folders that came while a program without folders was in use, and marks those
-/// that have one of which the cloud does not know. An app that knows folders calls this before it
-/// reads the notes, or its next save would take them out again.
+/// that have one of which the cloud does not know. An app that knows folders calls this at every
+/// start before it reads the notes, or its next save would take them out again.
 pub fn catch_up(conn: &Connection) -> rusqlite::Result<()> {
-    let sql = "UPDATE notes SET json = json_set(notes.json, '$.folder', c.json ->> '$.folder')
-        FROM cloud_synced c WHERE c.note = notes.id AND c.part = ''
-            AND json_type(c.json, '$.folder') = 'text'
-            AND json_type(notes.json, '$.folder') IS NULL";
-    conn.execute(sql, [])?;
+    if !is_on(conn)? {
+        return Ok(());
+    }
+    // A damaged note must not stop the others.
+    let kind = "CASE WHEN json_valid(notes.json)
+        THEN coalesce(json_type(notes.json, '$.folder'), 'missing') END";
+    let sql = format!(
+        "UPDATE notes SET json = json_set(notes.json, '$.folder', c.json ->> '$.folder')
+         FROM cloud_synced c WHERE c.note = notes.id AND c.part = ''
+            AND json_type(c.json, '$.folder') = 'text' AND {kind} = 'missing'"
+    );
+    conn.execute(&sql, [])?;
     // The trigger of a save marks them.
-    let sql = "UPDATE notes SET json = notes.json FROM cloud_synced c
-        WHERE c.note = notes.id AND c.part = '' AND json_type(notes.json, '$.folder') = 'text'
-            AND c.json ->> '$.folder' IS NOT notes.json ->> '$.folder'";
-    conn.execute(sql, []).map(drop)
+    let sql = format!(
+        "UPDATE notes SET json = notes.json FROM cloud_synced c
+         WHERE c.note = notes.id AND c.part = '' AND CASE {kind} WHEN 'text'
+            THEN c.json ->> '$.folder' IS NOT notes.json ->> '$.folder' END"
+    );
+    conn.execute(&sql, []).map(drop)
 }
 
 /// Forgets everything about the cloud. The notes stay as they are.

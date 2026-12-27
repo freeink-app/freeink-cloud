@@ -239,6 +239,11 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         let mut doc = old.manifest.doc.clone();
         doc["title"] = title.into();
         set_page_ids(&mut doc, &pages);
+        // It goes where the note lies today: people want back what they wrote, not its old place.
+        // A note that cannot be read must not keep an old version from coming back.
+        if let Ok(Some(today)) = self.full(old.note, MANIFEST) {
+            doc["folder"] = today.get("folder").cloned().unwrap_or_default();
+        }
         change.mark = pages.into_iter().chain([MANIFEST]).collect();
         change.show(MANIFEST, &doc);
         let all = Common { doc, read: None }.to_text();

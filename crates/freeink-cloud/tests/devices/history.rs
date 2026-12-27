@@ -185,6 +185,16 @@ impl<'a> Computer<'a> {
         })
     }
 
+    fn move_to(&mut self, folder: Value) {
+        let mut state = self.library.0.borrow_mut();
+        state.notes.get_mut(&NOTE).unwrap().manifest["folder"] = folder;
+        state.save(NOTE, [MANIFEST]);
+    }
+
+    fn folder(&self, note: Uuid) -> Value {
+        self.library.0.borrow().notes[&note].manifest["folder"].clone()
+    }
+
     fn texts(&self, note: Uuid) -> Vec<String> {
         texts(&self.library.0.borrow().notes[&note])
     }
@@ -258,6 +268,39 @@ fn an_old_version_becomes_a_note_of_its_own() {
     let secret = Secret::Password("horse");
     second.api.forget("ann", secret, &[NOTE]).unwrap();
     assert_eq!(second.client(|client| client.deleted()).unwrap(), []);
+}
+
+#[test]
+fn an_old_version_comes_back_into_the_folder_of_today() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let [mut first, mut second] = [true, false].map(|n| Computer::new(&server, n));
+    first.write(&[(11, "a")]);
+    first.sync();
+    for name in [json!("Math"), json!("Physics"), Value::Null] {
+        first.move_to(name.clone());
+        first.sync();
+        second.sync();
+        assert_eq!(second.folder(NOTE), name);
+        let versions = second.versions().len();
+        for n in 0..versions {
+            let back = second.bring_back(n);
+            assert_eq!(second.folder(back), name);
+        }
+    }
+    // Both move it: nobody has to be told, and nothing goes to the history.
+    first.move_to(json!("Math"));
+    second.move_to(json!("Physics"));
+    first.sync();
+    let report = second.client(|client| client.sync()).unwrap();
+    assert!(report.conflicts.is_empty());
+    assert_eq!(second.folder(NOTE), "Math");
+    assert!(second.versions().iter().all(|(_, copy)| !copy));
+    // A deleted note comes back to where it was.
+    second.library.0.borrow_mut().delete(NOTE);
+    second.sync();
+    let back = second.bring_back(0);
+    assert_eq!(second.folder(back), "Math");
 }
 
 #[test]

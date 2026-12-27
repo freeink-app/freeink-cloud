@@ -224,7 +224,7 @@ fn write_note(
     json["title"] = title.into();
     json["created"] = created.into();
     json["modified"] = modified.into();
-    json["folder"] = manifest.get("folder").cloned().unwrap_or_default();
+    json["folder"] = manifest["folder"].as_str().into();
     if word != old_word.as_deref() {
         // The files of pages that are gone stay until the app saves the note again.
         let sql = "DELETE FROM pdfs WHERE note_id = ?1 AND id = ?2";

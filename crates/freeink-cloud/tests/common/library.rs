@@ -74,7 +74,7 @@ impl State {
         }
     }
 
-    fn doc(&self, id: Uuid, part: Uuid) -> Option<Value> {
+    pub fn doc(&self, id: Uuid, part: Uuid) -> Option<Value> {
         let note = self.notes.get(&id)?;
         if part != MANIFEST {
             return note.pages.get(&part).cloned();
@@ -92,6 +92,18 @@ impl State {
             manifest["folder"] = folder;
         }
         Some(manifest)
+    }
+
+    /// The program is replaced by one that knows folders.
+    pub fn update(&mut self) {
+        for (id, note) in &mut self.notes {
+            let sent = self.synced.get(&(*id, MANIFEST));
+            let sent = sent.and_then(|both| both.doc.get("folder"));
+            if let (None, Some(folder)) = (note.manifest.get("folder"), sent) {
+                note.manifest["folder"] = folder.clone();
+            }
+        }
+        self.disk.iter().for_each(Disk::update);
     }
 
     /// The user turns the cloud off, and on again with another account.

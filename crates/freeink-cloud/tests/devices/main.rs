@@ -167,6 +167,11 @@ impl Device {
         self.client().sync()
     }
 
+    fn update(&mut self) {
+        self.program.old.set(false);
+        self.library.0.borrow_mut().update();
+    }
+
     fn write(&mut self) {
         let network = &mut self.api.http;
         write(
@@ -341,7 +346,7 @@ fn run(plan: Plan) {
             });
         }
         if round == plan.rounds / 2 && seed.is_multiple_of(2) {
-            world.with(2, |device| device.program.old.set(false)); // an update
+            world.with(2, Device::update);
         }
         let to = at("backup").to_string_lossy().to_string();
         if plan.restore && round == plan.rounds / 3 {
@@ -386,7 +391,7 @@ fn run(plan: Plan) {
     (0..3).for_each(|_| world.each(last));
     compare(&world, seed);
     // The old program is updated, and shows what it could not read.
-    world.each(|device| device.program.old.set(false));
+    world.each(Device::update);
     world.each(last);
     compare(&world, seed);
     // Looking for changes costs one request when there are none.
@@ -497,8 +502,12 @@ fn compare(world: &World, seed: u64) {
         assert_eq!(ids(&state.notes), ids(&first.notes), "{at}");
         for (id, note) in &state.notes {
             let other = &first.notes[id];
-            let [ours, theirs] = [note, other].map(|note| {
-                let mut manifest = note.manifest.clone();
+            // An old program does not show the folder, but does not forget it either.
+            let ours = match device.program.old.get() {
+                true => state.doc(*id, MANIFEST).unwrap(),
+                false => note.manifest.clone(),
+            };
+            let [ours, theirs] = [ours, other.manifest.clone()].map(|mut manifest| {
                 let folder = manifest["folder"].take(); // no field is as good as `null`
                 manifest["folder"] = folder;
                 manifest

@@ -94,6 +94,7 @@ Merge, on the client, from common version, local and remote:
 - Same item erased on both sides: keep all eraser marks. That holds as long as the line is in one piece. For a line that was cut, see section 3.
 - The order of items and pages is that of the server, and what is new here stays behind the thing that it followed. If only this side moved things, its order counts.
 - Same text edited on both sides: keep both texts.
+- Same note moved to two folders: the one on the server stays, and nobody is told. A folder is a place, and nothing that somebody wrote is lost.
 - Same item moved or recolored on both sides: the version already on the server stays. The other page version is uploaded to history as a conflict copy, and the user is told.
 - "Make room" on a PDF changed the layout while the other side drew: do not guess. Keep the second version as an extra page.
 - Word files cannot be merged: keep the second one as a note "(other version)", as FreeInk already does for linked files.
@@ -164,7 +165,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - They count from when a revision was **replaced**, not from when it was made. Otherwise a page that was fine for a year and is damaged today would lose its good version tomorrow.
 - Deleted notes can be restored for 30 days. All periods are configurable.
 - **Deleting for good** (`POST /v1/notes/forget`) does at once what would happen later: a deleted note loses all content, and any other note its old versions. The space is free with the answer. Backups still have the content until they expire.
-- **Bringing a version back makes a new note** with the title and the time of that version. The present note and its history stay as they are, on every device, so nothing has to be undone. A deleted note comes back in the same way, as it was at last.
+- **Bringing a version back makes a new note** with the title and the time of that version. It lies in the folder where the note lies today, because people want back what they wrote and not its old place. The present note and its history stay as they are, on every device, so nothing has to be undone. A deleted note comes back in the same way, as it was at last.
 - A version is everything that one push left behind. The server thins out each page for itself, so an old version may lack the exact revision of a page. Then the page is the one before it, or else the one after. Pages that are gone altogether are counted, and the user is told.
 - What lost a conflict is a version, too. It says on which device it was, and that the note does not have it.
 - Looking at the history needs one request for each page, and the list of deleted notes one for each note that was ever deleted.
@@ -220,6 +221,7 @@ How `freeink-library` follows what the app writes:
 - A trigger notes the id of each page that is written, and keeps its text from before the first change: that is the common version for merging. Every other page is its own common version, so nothing is stored twice.
 - The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the worker tells the app what it will write. The app saves the note first, or refuses while somebody writes there. Afterwards it hears whether the note was written.
 - A note in which nobody wrote yet, such as the welcome note of a new computer, is not sent until it is changed. Otherwise every computer would add one.
+- **Folders** came with FreeInk 1.26, and with `folder` in the manifest. An app that knows none saves a note without the field. That does not take the note out: the field of the common version counts, and `null` says "in none". `catch_up` at the start of an app gives such rows their folders again, and marks those of which the cloud does not know.
 - At the first contact every page and item gets an id. That takes one short transaction for each page, so a save of the app never waits long.
 
 History and account (stage 3):

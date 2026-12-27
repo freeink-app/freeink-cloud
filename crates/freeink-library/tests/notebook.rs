@@ -198,6 +198,7 @@ fn some_notes_wait_until_somebody_writes_in_them() {
 fn a_note_takes_its_folder_along_and_out_again() {
     let app = App::new();
     app.save(NOTE, &[(0, page(1, "x"))]);
+    catch_up(&app.conn).unwrap(); // nothing to do without the cloud
     turn_on(&app.conn, &[]).unwrap();
     let mut library = app.library(&Key::random());
     let row = |folder: Value| json!({"id": NOTE, "title": "t", "pages": [], "folder": folder});
@@ -249,6 +250,7 @@ fn a_note_takes_its_folder_along_and_out_again() {
         (Some(json!("Physics")), json!("Physics")),
         (Some(Value::Null), Value::Null),
         (Some(json!("Math")), json!("Math")),
+        (Some(json!({"name": "Math"})), Value::Null), // the app could not read the note
         (None, Value::Null),
     ] {
         let fields = manifest.as_object_mut().unwrap();
@@ -261,6 +263,21 @@ fn a_note_takes_its_folder_along_and_out_again() {
         assert!(library.apply(NOTE, None, change).unwrap());
         assert_eq!(folder(), here);
     }
+
+    // A damaged note does not keep the others from catching up.
+    app.save_row(NOTE, json!({"id": NOTE, "title": "t", "pages": []}));
+    let sql = "INSERT INTO notes VALUES ('damaged', '', 0, 0, '{', NULL)";
+    app.conn.execute(sql, []).unwrap();
+    let sql = "INSERT INTO cloud_synced (note, part, json) SELECT 'damaged', '', json
+        FROM cloud_synced WHERE part = ''";
+    app.conn.execute(sql, []).unwrap();
+    let sql = "UPDATE cloud_synced SET json = '{\"folder\":\"Math\"}' WHERE part = ''";
+    app.conn.execute(sql, []).unwrap();
+    catch_up(&app.conn).unwrap();
+    app.conn
+        .execute("DELETE FROM notes WHERE id = 'damaged'", [])
+        .unwrap();
+    assert_eq!(folder(), "Math");
 }
 
 #[test]

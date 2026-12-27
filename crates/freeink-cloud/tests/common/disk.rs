@@ -2,7 +2,7 @@
 //! same answers.
 
 use super::library::{Note, page_ids};
-use freeink_library::{Notebook, Release, turn_off, turn_on};
+use freeink_library::{Notebook, Release, catch_up, turn_off, turn_on};
 use freeink_sync::crypto::Key;
 use freeink_sync::merge::same;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -70,6 +70,11 @@ impl Disk {
         self.turn_off();
         turn_on(&self.app, &[]).unwrap();
         self.library = notebook(Path::new(self.app.path().unwrap()), key);
+    }
+
+    /// A newer app starts.
+    pub fn update(&self) {
+        catch_up(&self.app).unwrap();
     }
 
     /// The app saves a note.
@@ -230,7 +235,9 @@ fn save_row(conn: &Connection, id: Uuid, note: &Note) {
     if let Some(word) = manifest["word"].as_str() {
         json["word"] = json!({"file": word});
     }
-    json["folder"] = manifest["folder"].clone();
+    if let Some(folder) = manifest.get("folder") {
+        json["folder"] = folder.clone();
+    }
     let sql = "INSERT INTO notes (id, title, created, modified, json) VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT(id) DO UPDATE SET title = excluded.title, modified = excluded.modified,
             json = excluded.json";
