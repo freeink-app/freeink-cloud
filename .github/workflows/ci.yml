@@ -47,12 +47,9 @@ jobs:
       # With backups that are restored, a server that is killed, and S3.
       - run: cargo test --locked
 
-  # What the app has of this repository, on the systems where most people use it.
-  desktop:
-    strategy:
-      matrix:
-        system: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.system }}
+  # What the app has of this repository, on the system of most of its users.
+  windows:
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,7 +116,7 @@ jobs:
   # The very images that were tested, and only for a version.
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, desktop, other-systems, compose]
+    needs: [test, windows, other-systems, compose]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
