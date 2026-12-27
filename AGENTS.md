@@ -8,6 +8,7 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is buil
 - Nothing that a user wrote goes away silently. What cannot be merged goes to the history, and the user is told.
 - The server cannot read notes. Keys, titles, content, tokens, user names and addresses never get into a log.
 - The server decides who may do what, by the session alone. Never trust an id, owner or time from a client.
+- Protocol 1 is frozen. [PROTOCOL.md](docs/PROTOCOL.md) says under "Versions" what may still be added.
 - Old clients keep working with a newer server. Clients keep the fields and items that they do not know.
 - Everybody can host it with the same code and without a service that costs money.
 

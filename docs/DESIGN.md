@@ -5,7 +5,7 @@ Approved on 2026-12-26 with every recommendation of section 13. Baseline: FreeIn
 - Stage 1, the server and `freeink-sync`: done.
 - Stage 2, the desktop app (section 10): done, and in FreeInk since 1.17.0.
 - Stage 3, recovery and ownership of data: done, and in FreeInk since 1.18.0.
-- Stage 4, hardening for production: not started.
+- Stage 4, hardening for a public server, and a protocol that stays: done on 2026-12-27. It is the last one. Section 14 lists the known limits.
 
 This document says what is built and why. Section 15 lists what changed since the approval. [PROTOCOL.md](PROTOCOL.md) has the details that a client needs.
 
@@ -167,7 +167,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - **Bringing a version back makes a new note** with the title and the time of that version. The present note and its history stay as they are, on every device, so nothing has to be undone. A deleted note comes back in the same way, as it was at last.
 - A version is everything that one push left behind. The server thins out each page for itself, so an old version may lack the exact revision of a page. Then the page is the one before it, or else the one after. Pages that are gone altogether are counted, and the user is told.
 - What lost a conflict is a version, too. It says on which device it was, and that the note does not have it.
-- Looking at the history needs one request for each page, and the list of deleted notes one for each note that was ever deleted. The client can do that with the server of stage 1.
+- Looking at the history needs one request for each page, and the list of deleted notes one for each note that was ever deleted.
 - An object goes with the last revision that needs it. One that no revision ever needed goes after 7 days, so uploads in progress are safe.
 
 Backups do not depend on sync:
@@ -197,7 +197,7 @@ Three crates here:
 - `freeink-cloud`: the server and its commands. Separate modules for HTTP, accounts, sync rules, database and objects.
 
 Sharing with FreeInk:
-- The server needs nothing from `freeink-core`, because it cannot read notes. The test that merged pages open in the real app belongs into the FreeInk repository in stage 2: a dependency from here would download all of FreeInk for every build. Until then it was tried once by hand, with real lines cut by `split_ink`.
+- The server needs nothing from `freeink-core`, because it cannot read notes. The test that merged pages open in the real app is in the FreeInk repository: a dependency from here would download all of FreeInk for every build.
 - `freeink-core` itself is clean enough to reuse (no window or database code). `freeink-io` is not: it brings rendering, PDF and image libraries.
 - No crates are extracted or moved in the desktop repository.
 
@@ -365,7 +365,6 @@ Upgrades:
 - Every version is an image at `ghcr.io/freeink-app/freeink-cloud`, for `amd64` and `arm64`. CI starts it, backs it up and restores it before it is published. Building takes a process of 570 MB, too much for the small server below.
 - The server copies its database before each migration. Rollback is the old image plus that copy, and clients send again what is missing.
 - Self-hosting needs 1 core, 512 MB, a local disk and a domain with TLS. Plain HTTP is allowed only on the same computer.
-- Privacy law (GDPR, Vietnam) needs a legal check before a public launch. I did not do one.
 
 License (FreeInk is MIT, and you are its only human committer):
 - **MIT**: simplest, code moves freely both ways. Anyone may run a closed version.
@@ -383,14 +382,25 @@ License (FreeInk is MIT, and you are its only human committer):
 6. **Permanent page ids and content-based item ids in FreeInk (Stage 2).** Needed for safe sync. It writes an existing optional field. Older versions still open these notes.
 7. **Retention 24 h / 7 days / 90 days, 30 days for deleted notes, 2 GB quota on the official service.** A starting point, all configurable. Also changed on 2026-12-27: within the 24 h, every version stays for 1 h only, then one of every 5 minutes. Changed on 2026-12-27: 24 h and 14 days for versions of Word files that need more than 1 MB for themselves.
 
-## 14. After approval
+## 14. Known limits
 
-- Stage 1 starts on a branch: `AGENTS.md` with your rules, `CLAUDE.md` pointing to it, this document as `docs/DESIGN.md`, then `freeink-sync`, the server, Compose, backup and restore, CI.
-- The first test is the simulator: several devices, random offline edits, lost connections, repeated and reordered requests, wrong clocks, crashes. All must end with the same digest and no lost item.
-- CI restores a real backup in every run, and tries every endpoint as another user.
-- No hosting, domain, email or other paid resource is created without asking you.
+Each is known, and can wait for the reason behind it.
 
-Not checked yet: `freeink-core` on WebAssembly (target not installed), real handwriting sizes (I did not open your own library), Windows behavior. S3 is tested with a small server for it (versitygw), not with R2 or B2 yet.
+Server:
+- **One process and one connection to the database.** Measured with 200 users who write at the same moment: a fifth of a core. Add connections for reading when `changes` takes more than 20 ms.
+- **It must be behind a proxy.** It has a limit for slow bodies, but not for a client that sends the header of a request very slowly. Caddy has one.
+- **A backup needs up to three times the size of the database** for a moment, on the disk of the data. The database has about 200 bytes for a revision, and a tenth of the disk stays free.
+- **What a user uploads and has not pushed yet** counts only once each object is complete, so 40 uploads at once may go over the quota by 320 MB. 512 MB always stay free.
+- **An object is looked at once a week**, or once in two weeks if the daily job moves over midnight.
+- **After a restore, a device that had not looked for changes for a while** has no common version with the server any more. Then nothing is lost, but what was deleted meanwhile can come back.
+- **Two servers with the same data**, such as an old one that was started again after a move, cannot be noticed. The guide says so.
+
+Clients:
+- **The history of a note needs a request for each page**, and the list of deleted notes one for each note that was ever deleted. 1000 pages take a minute. The server can list them at once when somebody has to wait for it.
+- **A note is fetched as a whole.** 51 MB of text took 114 MB of memory. A phone that shows one page of a large note would need more in `Library`.
+- **A field that the program learns of with an update** can be overwritten once, see section 4.
+
+Not checked, because it was not at hand: the guide on a rented computer, R2 or B2 (S3 is tested with versitygw), a cheap phone, and whether Word itself leaves the pictures of a file as they are. Nobody has checked the law for a public server.
 
 ## 15. What changed since the approval
 
@@ -414,3 +424,5 @@ The sections above are up to date. These are the places where they differ from w
 - Section 4: clients wait for news at the server. The plan was to ask every minute.
 - Section 8: versions get fewer after an hour already, because there are more of them now. What was there at a deletion or a conflict is not thinned out.
 - Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.
+- Section 14 had the next steps of 2026-12-26. They are done, and it lists the known limits now.
+- Section 8: a backup takes fewer versions than the server has, and a server never writes over the backup of another one.
