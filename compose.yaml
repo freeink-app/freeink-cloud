@@ -1,11 +1,20 @@
 # docker compose up -d                  the server alone, at http://127.0.0.1:8080
 # docker compose --profile tls up -d    with a certificate for DOMAIN, open to the internet
+
+# Docker keeps all of a log otherwise, until the disk is full.
+x-log: &log
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   server:
     # Downloaded, or built from this folder with `--build`.
     image: ghcr.io/freeink-app/freeink-cloud:0.3.0
     build: .
     restart: unless-stopped
+    logging: *log
     env_file:
       - path: .env
         required: false
@@ -27,6 +36,7 @@ services:
     image: caddy:2-alpine
     profiles: [tls]
     restart: unless-stopped
+    logging: *log
     command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to server:8080
     ports:
       - 80:80

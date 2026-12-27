@@ -2,6 +2,7 @@
 
 use crate::accounts::{Caller, SESSION, demand};
 use crate::objects::name;
+use crate::sync::{BLOCK, ROW};
 use crate::{Cloud, Fault, backup, now};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -71,6 +72,7 @@ impl Cloud {
             }
             self.purge_deleted_notes(account, now)?;
             self.remove_unused(account, now)?;
+            self.db.write(|tx| count_bytes(tx, account))?;
         }
         self.db.write(|tx| {
             tx.execute("DELETE FROM sessions WHERE used < ?1", [now - SESSION])?;
@@ -201,7 +203,9 @@ impl Cloud {
                 }
                 keep_newest(tx, account, *note)?;
             }
-            release(tx, account, all, now())
+            let unused = release(tx, account, all, now())?;
+            count_bytes(tx, account)?;
+            Ok(unused)
         })
     }
 
@@ -269,6 +273,17 @@ impl Cloud {
     }
 }
 
+/// What an account takes. A push adds to it, but the revisions that go are only counted here.
+pub fn count_bytes(tx: &Transaction, account: i64) -> Result<(), Fault> {
+    let sql = "UPDATE accounts SET bytes =
+            (SELECT coalesce(sum(max(size, ?2)), 0) FROM objects WHERE account = ?1)
+            + ?3 * (SELECT count(*) FROM revisions WHERE account = ?1)
+            + ?3 * (SELECT count(*) FROM revision_objects WHERE account = ?1)
+         WHERE id = ?1";
+    tx.execute(sql, params![account, BLOCK, ROW])?;
+    Ok(())
+}
+
 /// Only the newest revisions of a note stay. If it is deleted, they stay without their content, so
 /// that a device that was away learns of it.
 fn keep_newest(tx: &Transaction, account: i64, note: Uuid) -> Result<(), Fault> {
@@ -310,8 +325,8 @@ fn release(
         };
         tx.prepare_cached("INSERT INTO removed (account, hash, at) VALUES (?1, ?2, ?3)")?
             .execute(params![account, hash.0, now])?;
-        tx.prepare_cached("UPDATE accounts SET bytes = bytes - ?2 WHERE id = ?1")?
-            .execute([account, size])?;
+        tx.prepare_cached("UPDATE accounts SET bytes = max(0, bytes - ?2) WHERE id = ?1")?
+            .execute([account, size.max(BLOCK as i64)])?;
         unused.push(hash);
     }
     Ok(unused)

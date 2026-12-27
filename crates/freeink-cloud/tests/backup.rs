@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::user::{DAY, User};
+use common::user::{DAY, User, space};
 use common::{Folder, Server, config};
 use freeink_cloud::{backup, now};
 use freeink_sync::wire::*;
@@ -60,7 +60,7 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
     assert_eq!(changes.parts.len(), 1);
     assert_eq!(changes.digest.0, changes.parts[0].rev);
     assert!(changes.seq > 1 << 40, "numbers are never used twice");
-    assert_eq!(ann.api.account().unwrap().bytes, 6);
+    assert_eq!(ann.api.account().unwrap().bytes, space(2, 4));
 
     // An older copy by its name.
     assert_eq!(

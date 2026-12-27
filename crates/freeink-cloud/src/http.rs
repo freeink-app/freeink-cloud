@@ -1,14 +1,15 @@
 //! The requests, their limits and what is written down about them.
 
 use crate::accounts::Caller;
-use crate::limits::Who;
+use crate::limits::{Busy, Who};
 use crate::news::WAIT;
 use crate::objects::{free_space, name};
 use crate::{Cloud, Fault, backup};
 use axum::Router;
-use axum::body::{Body, Bytes};
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{
-    ConnectInfo, DefaultBodyLimit, FromRequestParts, MatchedPath, Path, Query, Request, State,
+    ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, MatchedPath, Path, Query,
+    Request, State,
 };
 use axum::http::{HeaderValue, StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
@@ -24,15 +25,19 @@ use std::fs::File;
 use std::io::{Read, Write as _};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-/// For everything but objects. The largest is a push with all objects that it may have.
-const MESSAGE: usize = 4 * 1024 * 1024;
-/// How long a client may say nothing while it sends an object.
+/// For everything but objects. The largest is a push with all objects that it may have: 1.5 MB.
+const MESSAGE: usize = 2 * 1024 * 1024;
+/// The same from somebody who is not signed in.
+const FIRST_MESSAGE: usize = 16 * 1024;
+/// How long a client may say nothing while it sends something, and how long all but an object may
+/// take. How long an answer takes does not matter.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// Below this, only the database may still grow.
+const MESSAGE_TIME: Duration = Duration::from_secs(5 * 60);
+/// Below this, only the database may still grow. Below half of it, only by what makes room.
 const RESERVE: u64 = 512 * 1024 * 1024;
 const PIECE: usize = 64 * 1024;
 
@@ -81,9 +86,30 @@ fn json(value: &impl Serialize) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
-fn parse<T: DeserializeOwned>(body: &Bytes) -> Result<T, Fault> {
-    let message = "This request cannot be understood";
-    serde_json::from_slice(body).map_err(|_| Fault::Say(Problem::Invalid, message))
+/// The body of a request, which is JSON.
+struct Message<T>(T);
+
+impl<T: DeserializeOwned> FromRequest<Arc<Cloud>> for Message<T> {
+    type Rejection = Fault;
+
+    async fn from_request(request: Request, cloud: &Arc<Cloud>) -> Result<Self, Fault> {
+        let body = tokio::time::timeout(MESSAGE_TIME, Bytes::from_request(request, cloud)).await;
+        let body = match body {
+            Ok(Ok(body)) => body,
+            Ok(Err(e)) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return Err(Fault::Say(Problem::TooLarge, "This request is too large"));
+            }
+            _ => {
+                let message = "This request did not arrive completely";
+                return Err(Fault::Say(Problem::Internal, message));
+            }
+        };
+        let message = "This request cannot be understood";
+        let read = serde_json::from_slice(&body);
+        Ok(Self(
+            read.map_err(|_| Fault::Say(Problem::Invalid, message))?,
+        ))
+    }
 }
 
 /// The database and the disk would hold up other requests.
@@ -117,9 +143,16 @@ impl FromRequestParts<Arc<Cloud>> for Caller {
         }
         let caller = caller?;
         cloud.limits.check(Who::Account(caller.account))?;
+        let busy = cloud.limits.begin(caller.account)?;
+        if let Some(of_request) = parts.extensions.get::<OfRequest>() {
+            let _ = of_request.set(busy);
+        }
         Ok(caller)
     }
 }
+
+/// Counts a request of an account until its answer was sent.
+type OfRequest = Arc<OnceLock<Busy>>;
 
 /// Somebody who is not signed in, and may ask only now and then.
 struct Stranger;
@@ -146,11 +179,13 @@ fn address(parts: &Parts, cloud: &Cloud) -> Who {
 }
 
 pub fn app(cloud: Arc<Cloud>) -> Router {
-    let messages = Router::new()
-        .route("/v1/server", get(server))
+    let first = Router::new()
         .route("/v1/accounts", post(register))
         .route("/v1/kdf", post(kdf))
         .route("/v1/sessions", post(sign_in))
+        .layer(DefaultBodyLimit::max(FIRST_MESSAGE));
+    let messages = Router::new()
+        .route("/v1/server", get(server))
         .route("/v1/sessions/{id}", delete(end_session))
         .route("/v1/account", get(account).delete(delete_account))
         .route("/v1/account/locks", put(set_locks))
@@ -166,9 +201,12 @@ pub fn app(cloud: Arc<Cloud>) -> Router {
         .route("/health/backup", get(has_backup))
         .layer(DefaultBodyLimit::max(MESSAGE));
     let objects = Router::new().route("/v1/objects/{hash}", put(put_object).get(get_object));
-    messages
+    let nothing = async |_: Stranger| Fault::Say(Problem::NotFound, "There is nothing here");
+    first
+        .merge(messages)
         .merge(objects)
-        .fallback(async || Fault::Say(Problem::NotFound, "There is nothing here"))
+        .fallback(nothing)
+        .method_not_allowed_fallback(nothing)
         .layer(middleware::from_fn_with_state(cloud.clone(), write_down))
         .with_state(cloud)
 }
@@ -185,18 +223,15 @@ async fn server(State(cloud): App) -> Response {
     })
 }
 
-async fn register(State(cloud): App, _: Stranger, body: Bytes) -> Answer {
-    let new: Register = parse(&body)?;
+async fn register(State(cloud): App, _: Stranger, Message(new): Message<Register>) -> Answer {
     answer(cloud, move |c| c.register(&new)).await
 }
 
-async fn kdf(State(cloud): App, _: Stranger, body: Bytes) -> Answer {
-    let ask: AskKdf = parse(&body)?;
+async fn kdf(State(cloud): App, _: Stranger, Message(ask): Message<AskKdf>) -> Answer {
     answer(cloud, move |c| c.kdf(&ask.user)).await
 }
 
-async fn sign_in(State(cloud): App, _: Stranger, body: Bytes) -> Answer {
-    let ask: SignIn = parse(&body)?;
+async fn sign_in(State(cloud): App, _: Stranger, Message(ask): Message<SignIn>) -> Answer {
     let user: String = ask.user.chars().take(64).collect();
     cloud.limits.check(Who::User(user.to_ascii_lowercase()))?;
     answer(cloud, move |c| c.sign_in(&ask)).await
@@ -210,13 +245,21 @@ async fn account(State(cloud): App, caller: Caller) -> Answer {
     answer(cloud, move |c| c.account(&caller)).await
 }
 
-async fn set_locks(State(cloud): App, _: Stranger, caller: Caller, body: Bytes) -> Answer {
-    let new: NewLocks = parse(&body)?;
+async fn set_locks(
+    State(cloud): App,
+    _: Stranger,
+    caller: Caller,
+    Message(new): Message<NewLocks>,
+) -> Answer {
     answer(cloud, move |c| c.set_locks(&caller, &new)).await
 }
 
-async fn delete_account(State(cloud): App, _: Stranger, caller: Caller, body: Bytes) -> Answer {
-    let ask: DeleteAccount = parse(&body)?;
+async fn delete_account(
+    State(cloud): App,
+    _: Stranger,
+    caller: Caller,
+    Message(ask): Message<DeleteAccount>,
+) -> Answer {
     work(cloud.clone(), move |c| c.delete_account(&caller, &ask)).await?;
     // If this fails or the server stops, the next `upkeep` does it.
     tokio::task::spawn_blocking(move || cloud.clear_deleted_accounts());
@@ -254,9 +297,15 @@ async fn changes(State(cloud): App, caller: Caller, Query(ask): Query<After>) ->
     Ok(json(&now))
 }
 
-async fn push(State(cloud): App, caller: Caller, body: Bytes) -> Answer {
-    let push: Push = parse(&body)?;
-    answer(cloud, move |c| c.push(&caller, &push)).await
+async fn push(State(cloud): App, caller: Caller, Message(push): Message<Push>) -> Answer {
+    answer(cloud, move |c| {
+        let makes_room = push.parts.iter().all(|p| p.body.is_empty());
+        if !makes_room && free_space(&c.config.data).is_some_and(|free| free < RESERVE / 2) {
+            return Err(Fault::Broken("the disk is full".into()));
+        }
+        c.push(&caller, &push)
+    })
+    .await
 }
 
 async fn note(State(cloud): App, caller: Caller, Path(note): Path<Uuid>) -> Answer {
@@ -271,8 +320,12 @@ async fn history(
     answer(cloud, move |c| c.history(&caller, note, part)).await
 }
 
-async fn forget(State(cloud): App, _: Stranger, caller: Caller, body: Bytes) -> Answer {
-    let ask: Forget = parse(&body)?;
+async fn forget(
+    State(cloud): App,
+    _: Stranger,
+    caller: Caller,
+    Message(ask): Message<Forget>,
+) -> Answer {
     let account = caller.account;
     let unused = work(cloud.clone(), move |c| c.forget(&caller, &ask)).await?;
     // If this fails or the server stops, `upkeep` finds them.
@@ -287,13 +340,21 @@ fn at_most<T>(list: Vec<T>) -> Result<Vec<T>, Fault> {
     Ok(list)
 }
 
-async fn unknown_revisions(State(cloud): App, caller: Caller, body: Bytes) -> Answer {
-    let revs = at_most(parse::<Vec<Uuid>>(&body)?)?;
+async fn unknown_revisions(
+    State(cloud): App,
+    caller: Caller,
+    Message(revs): Message<Vec<Uuid>>,
+) -> Answer {
+    let revs = at_most(revs)?;
     answer(cloud, move |c| c.unknown_revisions(&caller, &revs)).await
 }
 
-async fn missing_objects(State(cloud): App, caller: Caller, body: Bytes) -> Answer {
-    let hashes = at_most(parse::<Vec<Hash>>(&body)?)?;
+async fn missing_objects(
+    State(cloud): App,
+    caller: Caller,
+    Message(hashes): Message<Vec<Hash>>,
+) -> Answer {
+    let hashes = at_most(hashes)?;
     answer(cloud, move |c| c.missing_objects(&caller, &hashes)).await
 }
 
@@ -365,7 +426,7 @@ async fn put_object(
     let mut upload = begin.await?;
     let mut body = request.into_body().into_data_stream();
     // An error, a pause or a client that went away leaves an incomplete object, which is refused.
-    while let Ok(Some(Ok(bytes))) = tokio::time::timeout(PATIENCE, body.next()).await {
+    while let Some(Ok(bytes)) = body.next().await {
         let add = move |_: &Cloud| upload.add(&bytes).map(|()| upload);
         upload = work(cloud.clone(), add).await?;
     }
@@ -411,7 +472,7 @@ async fn get_object(State(cloud): App, caller: Caller, Path(hash): Path<String>)
 
 // ---- For the administrator ----
 
-async fn ready(State(cloud): App) -> Answer {
+async fn ready(State(cloud): App, _: Stranger) -> Answer {
     work(cloud, |c| {
         c.db.read(|tx| Ok(tx.query_row("SELECT 1", [], |_| Ok(()))?))?;
         let file = c.new_file();
@@ -438,27 +499,33 @@ async fn has_backup(State(cloud): App, _: Stranger) -> Answer {
 #[derive(Default)]
 pub struct Metrics(Mutex<BTreeMap<(String, u16), (u64, f64)>>);
 
-async fn write_down(State(cloud): App, request: Request, next: Next) -> Response {
+async fn write_down(State(cloud): App, mut request: Request, next: Next) -> Response {
     let begin = Instant::now();
-    // The route as it is in the code, without the ids of a note or an object.
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|p| p.as_str().to_string());
-    let mut route = format!("{} {}", request.method(), route.as_deref().unwrap_or("?"));
+    // The route as it is in the code, without the ids of a note or an object. Everybody can make up
+    // methods, and each would need memory.
+    let route = request.extensions().get::<MatchedPath>();
+    let route = route.map_or("?", |p| p.as_str());
+    let method = match request.method().as_str() {
+        known @ ("GET" | "PUT" | "POST" | "DELETE") => known,
+        _ => "?",
+    };
+    let mut route = format!("{method} {route}");
     // Their times say nothing about the server.
     let query = request.uri().query().unwrap_or_default();
     if route.ends_with("/v1/changes") && query.contains("wait=") {
         route.push_str("?wait");
     }
+    let busy = OfRequest::default();
+    request.extensions_mut().insert(busy.clone());
     let id = Uuid::new_v4().simple().to_string()[..12].to_string();
     let span = tracing::info_span!("request", id);
     let mut response = {
         use tracing::Instrument;
-        next.run(request).instrument(span).await
+        next.run(request.map(patient)).instrument(span).await
     };
     let (status, seconds) = (response.status().as_u16(), begin.elapsed().as_secs_f64());
-    if !route.contains("/health/") {
+    // Strangers must not fill the disk with these lines. The metrics count them all.
+    if !route.contains("/health/") && route != "GET /v1/server" && status != 429 {
         tracing::info!(id, route, status, ms = (seconds * 1e3) as u64, "request");
     }
     let mut metrics = cloud
@@ -472,7 +539,29 @@ async fn write_down(State(cloud): App, request: Request, next: Next) -> Response
     if let Ok(id) = HeaderValue::from_str(&id) {
         response.headers_mut().insert("x-request-id", id);
     }
-    response
+    if busy.get().is_none() {
+        return response;
+    }
+    let size = response.body().size_hint().exact();
+    if let Some(size) = size.filter(|size| *size > 0) {
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_LENGTH, size.into());
+    }
+    response.map(|body| {
+        let pieces = body.into_data_stream().inspect(move |_| {
+            let _until_the_end = &busy;
+        });
+        Body::from_stream(pieces)
+    })
+}
+
+/// A body that ends with an error when nothing comes for some time.
+fn patient(body: Body) -> Body {
+    Body::from_stream(stream::unfold(body.into_data_stream(), async |mut body| {
+        let next = tokio::time::timeout(PATIENCE, body.next()).await;
+        let next = next.unwrap_or_else(|late| Some(Err(axum::Error::new(late))));
+        Some((next?, body))
+    }))
 }
 
 /// For Prometheus, on an address of its own.

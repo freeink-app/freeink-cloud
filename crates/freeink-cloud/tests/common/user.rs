@@ -1,6 +1,7 @@
 //! A user who talks to the server without the help of the client.
 
 use super::Server;
+use freeink_cloud::sync::{BLOCK, ROW};
 use freeink_sync::Error;
 use freeink_sync::api::Api;
 use freeink_sync::wire::*;
@@ -69,6 +70,11 @@ impl<'a> User<'a> {
         let mut read = |r: Revision| String::from_utf8(self.api.get(r.body[0]).unwrap()).unwrap();
         all.into_iter().map(&mut read).collect()
     }
+}
+
+/// What small objects, and revisions with their objects, count.
+pub fn space(objects: u64, rows: u64) -> u64 {
+    objects * BLOCK + rows * ROW
 }
 
 pub fn deleted(part: Uuid) -> PushPart {
