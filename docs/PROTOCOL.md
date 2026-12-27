@@ -152,10 +152,12 @@ The content is this JSON, compressed as raw deflate and cut into pieces of 8,388
 ### Manifest
 
 ```json
-{"title": "…", "created": 1800000000000, "word": null, "pages": ["<page id>", "…"]}
+{"title": "…", "created": 1800000000000, "word": null, "folder": "…", "pages": ["<page id>", "…"]}
 ```
 
 - `title` has at most 200 letters. `created` is in milliseconds, by the clock of a device.
+- `folder` is the name of the folder that the note lies in, with at most 200 letters. `null` and no field both say that it lies in none. There is no list of folders: an empty one is not sent, and a new name of a folder is a change of every note in it. Moving a note does not change `modified`.
+- A client without folders must keep this field, like every other that it does not know. FreeInk has folders since 1.26, but 1.26 and 1.27 do not send them.
 - A note has 1 to 2000 pages.
 - With `word`, the id of a file, the note **is that `.docx`**. Its pages are blank and only tell how many there are: do not show them. See "Word files".
 
@@ -169,10 +171,16 @@ The page as in a `.freeink` file, but without `id`, which is the part.
 
 - **Units**: a page is 816 wide and 1056 high (US Letter with 96 units per inch). `x` grows to the right and `y` down, from the upper left corner. All numbers may have a fraction. Things may lie outside of the page, up to 1,000,000 from the corner.
 - **Colors** are `#rrggbb`. Show another value as `#262e3a`.
-- **`template`** is the paper, white but for `dark` (`#243340`). Lines are 1 wide and `#d8e6f7`.
+- **`template`** is the paper, white but for `dark` and `darksquares` (`#243340`). Lines are 1 wide and `#d8e6f7`, and go from one edge to the other. Those marked with * are new in FreeInk 1.26. A program that does not know the paper of a page cannot show the note, and leaves it as it is.
   - `blank`, `dark`: nothing on it.
   - `ruled`: lines across, the first at 31.5 and then every 32, and a line down at 72 in `#ffced0`.
+  - `narrow`*: the same, but the first at 23.5 and then every 24.
   - `graph`: lines in both directions, from 0.5 and every 32.
+  - `squares`*: the same, but every 16.
+  - `darksquares`*: as `graph`, in `#3b4d5c`.
+  - `school`*: lines in both directions from 0.5, every 10 in `#e6edf8`, and over them every 40 in `#b9ccec`. Then a line down at 80.5 in `#ffced0`.
+  - `isometric`*: triangles with sides of 32. Lines down from 0 and every 16√3, and lines that rise and fall by 1 for every √3 to the side. Those of both kinds meet the left edge at 0 and every 32, also above and below the page.
+  - `cornell`*: with `b` = ⌊(height − 200) / 32⌋ × 32 − 0.5, lines across from 127.5 and every 32, as long as they are above `b`. Then in `#a9c4e6` lines across at 95.5 and at `b`, and one down between them at 232.5.
   - `dots`: from 12 and every 24 in both directions, with a radius of 1.15, in `#b8cde5`.
   - `music`: groups of 5 lines with 12 between them. The first group begins at 19.5, and the next ones every 168.
 - **`pdf`** is only there on a page of an imported PDF, which then takes the place of the paper. See "PDF pages".
@@ -193,10 +201,11 @@ Every item has a `kind`, an `id` (see "Ids") and may have `erasures`. `=` tells 
 | `smoothing` = `natural` | `off`, `natural` or `smooth` |
 | `inkVersion` = 2 | Always write 2. |
 | `cut` = `[0, 0]` | How much of the line an eraser cut away before the first and after the last point. Such an end is straight and not round. |
+| `dashed` = `false` | A dashed line, see below. Not for a highlighter. Before FreeInk 1.26 it is drawn as a whole line, and the field is kept. |
 
 Round `x` and `y` to 3 digits and `p` to 4. Nobody sees more, and notes get half as large.
 
-**`"kind": "shape"`**: `shape` = `line`, or `arrow` (its head is at `x2`, `y2`), `rect`, `triangle` (its tip in the middle of the side `y`) or `ellipse`. From `x`, `y` to `x2`, `y2`, which may be smaller. `width` = 3, `color` = `#262e3a`. Only the outline, with round ends.
+**`"kind": "shape"`**: `shape` = `line`, or `arrow` (its head is at `x2`, `y2`), `rect`, `triangle` (its tip in the middle of the side `y`) or `ellipse`. From `x`, `y` to `x2`, `y2`, which may be smaller. `width` = 3, `color` = `#262e3a`. Only the outline, with round ends. There are no other shapes: FreeInk saves a star, a diamond, axes and so on as a `stroke`, and every dashed shape, too.
 
 **`"kind": "text"`**: `text` with `\n` between lines, `x` and `y` of the upper left corner, `w` = 500 where lines wrap (1 to 10,000), `size` = 22 (1 to 200, a line is 1.44 times as high), `weight` = 400 or 600, `color` = `#262e3a`. `font` is the name of a font, and is missing for the usual one without serifs. If the device does not have it, show the usual one and keep the name.
 
@@ -213,7 +222,8 @@ Round `x` and `y` to 3 digits and `p` to 4. Nobody sees more, and notes get half
    - The highlighter always has `5 × width`.
 3. *Curve*: a centripetal Catmull-Rom spline through the points, with round ends.
 4. *Ends* get thinner, but not those of the highlighter: over a tenth of the line at the start (at most 2.2 × `width`, only the pen, down to 0.62), and over 16 % at the end (at most 3.8 × `width`, down to 0.38, the pencil to 0.55). The length includes `cut`.
-5. *Color*: the pen covers, the pencil has an opacity of 0.72, and the highlighter one of 0.28 and multiplies with what is below it (on `dark` paper it only covers). A line does not get darker where it crosses itself.
+5. *Color*: the pen covers, the pencil has an opacity of 0.72, and the highlighter one of 0.28 and multiplies with what is below it (on dark paper it only covers). A line does not get darker where it crosses itself.
+6. *Dashes*, along the curve and with its widths: a dash and a gap are each `2 × width + 4` long, but the round ends make the dash longer and the gap shorter. They begin anew at each corner. What lies between two corners is one dash if it is not longer than the larger of `6 × width` and 14. A line that was cut begins `cut[0]` further on in the pattern.
 
 ### PDF pages
 
@@ -326,6 +336,8 @@ Sequence numbers jump ahead with every restore, so a number is never used twice.
 
 **Fields** of a page or manifest: if only one side changed one, that value counts. If both did, that of the server stays. Without a common version, a `word` file counts more than `null`.
 
+**`folder`**: the same, with `null` for a missing field, and without a common version as if that had none. If both sides moved the note, that of the server stays. This is no conflict: send no `copy` for it, and do not tell the user.
+
 **Items**, by id:
 - Only on one side and not in `base`: it stays. Untouched on one side, changed or deleted on the other: so it is.
 - Deleted on one side, changed on the other: the changed one stays.
@@ -345,14 +357,14 @@ Sequence numbers jump ahead with every restore, so a number is never used twice.
 
 **Without a common version**: items with the same content are the same item, whatever their ids. The rest of both sides stays.
 
-Whenever something local is not in the result, send the local version as a `copy`, and tell the user.
+Whenever something else that is local is not in the result, send the local version as a `copy`, and tell the user.
 
 ## Showing the history
 
 - A push has one `seq`. Its ordinary revisions form a version. Its conflict copies form a separate version. To show that version, use the copy of each part that has one at that `seq`, including the manifest. Use the ordinary version for the other parts.
 - For an ordinary version, take the newest revision of each part without `copy` up to that `seq`. The manifest names the pages.
 - Old revisions become fewer, for each part on its own, the first ones after an hour. If one of the newest revisions is gone when you fetch it (`not_found`), it was replaced meanwhile: ask for the changes again. If a page has none that is old enough any more, show the oldest one that is left. Say so if it has none at all.
-- To bring a version back, send it as a new note with a new id. Then the present one cannot get lost.
+- To bring a version back, send it as a new note with a new id. Then the present one cannot get lost. It gets the `folder` in which the present one lies, or its own old one if the note is deleted.
 - A deleted note is one whose newest manifest has no `body`. Its history has the last content until it is removed.
 
 ## Phones and other small devices

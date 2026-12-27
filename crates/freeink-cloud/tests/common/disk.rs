@@ -2,7 +2,7 @@
 //! same answers.
 
 use super::library::{Note, page_ids};
-use freeink_library::{Notebook, Release, turn_off, turn_on};
+use freeink_library::{Notebook, Release, catch_up, turn_off, turn_on};
 use freeink_sync::crypto::Key;
 use freeink_sync::merge::same;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -70,6 +70,11 @@ impl Disk {
         self.turn_off();
         turn_on(&self.app, &[]).unwrap();
         self.library = notebook(Path::new(self.app.path().unwrap()), key);
+    }
+
+    /// A newer app starts.
+    pub fn update(&self) {
+        catch_up(&self.app).unwrap();
     }
 
     /// The app saves a note.
@@ -197,7 +202,11 @@ impl Disk {
         if let Some(word) = note.manifest["word"].as_str() {
             fields["word"] = json!({"file": word});
         }
-        assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), fields);
+        let mut json: Value = serde_json::from_str(&json).unwrap();
+        fields["folder"] = note.manifest["folder"].clone();
+        let folder = json["folder"].take(); // no field is as good as `null`
+        json["folder"] = folder;
+        assert_eq!(json, fields);
         assert_eq!(fields["modified"], note.modified);
         assert_eq!(fields["title"], note.manifest["title"]);
         assert!(same(&fields["created"], &note.manifest["created"]));
@@ -225,6 +234,9 @@ fn save_row(conn: &Connection, id: Uuid, note: &Note) {
         "modified": note.modified, "pages": []});
     if let Some(word) = manifest["word"].as_str() {
         json["word"] = json!({"file": word});
+    }
+    if let Some(folder) = manifest.get("folder") {
+        json["folder"] = folder.clone();
     }
     let sql = "INSERT INTO notes (id, title, created, modified, json) VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT(id) DO UPDATE SET title = excluded.title, modified = excluded.modified,

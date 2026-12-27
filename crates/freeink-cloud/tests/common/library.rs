@@ -74,12 +74,36 @@ impl State {
         }
     }
 
-    fn doc(&self, note: Uuid, part: Uuid) -> Option<&Value> {
-        let note = self.notes.get(&note)?;
-        match part {
-            MANIFEST => Some(&note.manifest),
-            part => note.pages.get(&part),
+    pub fn doc(&self, id: Uuid, part: Uuid) -> Option<Value> {
+        let note = self.notes.get(&id)?;
+        if part != MANIFEST {
+            return note.pages.get(&part).cloned();
         }
+        let mut manifest = note.manifest.clone();
+        let sent = self.synced.get(&(id, MANIFEST));
+        let sent = sent.and_then(|both| both.doc.get("folder").cloned());
+        let folder = match manifest.as_object_mut().unwrap().remove("folder") {
+            // Only told if there was something else before.
+            Some(Value::Null) => sent.map(|_| Value::Null),
+            None => sent, // this program knows no folders
+            folder => folder,
+        };
+        if let Some(folder) = folder {
+            manifest["folder"] = folder;
+        }
+        Some(manifest)
+    }
+
+    /// The program is replaced by one that knows folders.
+    pub fn update(&mut self) {
+        for (id, note) in &mut self.notes {
+            let sent = self.synced.get(&(*id, MANIFEST));
+            let sent = sent.and_then(|both| both.doc.get("folder"));
+            if let (None, Some(folder)) = (note.manifest.get("folder"), sent) {
+                note.manifest["folder"] = folder.clone();
+            }
+        }
+        self.disk.iter().for_each(Disk::update);
     }
 
     /// The user turns the cloud off, and on again with another account.
@@ -149,7 +173,11 @@ impl State {
             for (part, doc) in change.local {
                 let doc = parse(&doc);
                 match part {
-                    MANIFEST => note.manifest = doc,
+                    MANIFEST => {
+                        note.manifest = doc;
+                        let folder = note.manifest["folder"].take(); // `null` if it is missing
+                        note.manifest["folder"] = folder;
+                    }
                     part => _ = note.pages.insert(part, doc),
                 }
             }
@@ -291,7 +319,7 @@ impl Library for Shared {
                 let sent = sent.and_then(|s| s.content.as_ref());
                 let both = sent.or(state.synced.get(&(id, *part)));
                 let is_same = both.is_some_and(|both| {
-                    both.read.is_some() || now.is_some_and(|now| same(now, &both.doc))
+                    both.read.is_some() || now.as_ref().is_some_and(|now| same(now, &both.doc))
                 });
                 assert!(now.is_none() || is_same, "{part}");
             }
@@ -303,7 +331,7 @@ impl Library for Shared {
 
     fn doc(&self, note: Uuid, part: Uuid) -> Result<Option<Value>, Error> {
         let state = self.0.borrow();
-        both!(state, state.doc(note, part).cloned(), doc(note, part))
+        both!(state, state.doc(note, part), doc(note, part))
     }
 
     fn synced(&self, note: Uuid, part: Uuid) -> Result<Option<Common>, Error> {

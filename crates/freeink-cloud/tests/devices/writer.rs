@@ -163,6 +163,16 @@ pub fn write(world: &World, library: &Shared, random: &mut Random, program: &Pro
         return;
     }
     let id = *random.pick(&notes).unwrap();
+    if old {
+        let manifest = &mut state.notes.get_mut(&id).unwrap().manifest;
+        manifest.as_object_mut().unwrap().remove("folder");
+    }
+    if !old && random.chance(10) {
+        let folder = random.pick(&[Some("Math"), Some("Physics"), None]);
+        state.notes.get_mut(&id).unwrap().manifest["folder"] = json!(folder.unwrap());
+        state.save(id, [MANIFEST]);
+        return;
+    }
     if random.chance(3) {
         let note = &state.notes[&id];
         world.remove(&note.manifest);

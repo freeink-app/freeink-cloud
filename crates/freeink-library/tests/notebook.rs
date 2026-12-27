@@ -1,9 +1,10 @@
 //! What the simulator in `freeink-cloud/tests/devices` does not come across. It compares every
 //! answer of this library with one in memory, while devices write and lose their connection.
 
-use freeink_library::{Notebook, Release, is_on, turn_off, turn_on};
+use freeink_library::{Notebook, Release, catch_up, is_on, turn_off, turn_on};
 use freeink_sync::Error;
 use freeink_sync::client::{Change, Library, Record};
+use freeink_sync::content::Common;
 use freeink_sync::crypto::Key;
 use freeink_sync::wire::MANIFEST;
 use rusqlite::{Connection, params};
@@ -191,6 +192,92 @@ fn some_notes_wait_until_somebody_writes_in_them() {
     app.save(NOTE, &[(0, page(1, "Bye"))]);
     turn_on(&app.conn, &[]).unwrap();
     assert_eq!(library.waiting().unwrap(), [NOTE, other]);
+}
+
+#[test]
+fn a_note_takes_its_folder_along_and_out_again() {
+    let app = App::new();
+    app.save(NOTE, &[(0, page(1, "x"))]);
+    catch_up(&app.conn).unwrap(); // nothing to do without the cloud
+    turn_on(&app.conn, &[]).unwrap();
+    let mut library = app.library(&Key::random());
+    let row = |folder: Value| json!({"id": NOTE, "title": "t", "pages": [], "folder": folder});
+    let folder = || -> Value {
+        let sql = "SELECT json FROM notes";
+        let json: String = app.conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        serde_json::from_str::<Value>(&json).unwrap()["folder"].take()
+    };
+    let sent = |library: &mut Notebook| {
+        assert_eq!(library.waiting().unwrap(), [NOTE]);
+        let doc = library.doc(NOTE, MANIFEST).unwrap().unwrap();
+        let common = Common {
+            doc: doc.clone(),
+            read: None,
+        };
+        let change = Change {
+            synced: vec![(MANIFEST, Some(common.to_text()))],
+            unmark: vec![MANIFEST, Uuid::from_u128(1)],
+            ..Change::default()
+        };
+        assert!(library.apply(NOTE, None, change).unwrap());
+        doc.get("folder").cloned()
+    };
+    // A note that never had one is not sent again because of this field.
+    assert_eq!(sent(&mut library), None);
+    app.save_row(NOTE, row(Value::Null));
+    assert!(library.waiting().unwrap().is_empty());
+    app.save_row(NOTE, row("Math".into()));
+    // FreeInk 1.26 has folders, but its library did not know them and took the mark away.
+    app.conn.execute("DELETE FROM cloud_changed", []).unwrap();
+    assert!(library.waiting().unwrap().is_empty());
+    catch_up(&app.conn).unwrap();
+    assert_eq!(sent(&mut library), Some("Math".into()));
+    app.save_row(NOTE, row("Math".into()));
+    assert!(library.waiting().unwrap().is_empty());
+    // A program without folders saves the note, and then a newer one is there again.
+    app.save_row(NOTE, json!({"id": NOTE, "title": "t", "pages": []}));
+    assert!(library.waiting().unwrap().is_empty());
+    catch_up(&app.conn).unwrap();
+    assert!(library.waiting().unwrap().is_empty());
+    assert_eq!(folder(), "Math");
+    app.save_row(NOTE, row(Value::Null));
+    catch_up(&app.conn).unwrap();
+    assert_eq!(sent(&mut library), Some(Value::Null));
+
+    // From another device.
+    let mut manifest = library.doc(NOTE, MANIFEST).unwrap().unwrap();
+    for (theirs, here) in [
+        (Some(json!("Physics")), json!("Physics")),
+        (Some(Value::Null), Value::Null),
+        (Some(json!("Math")), json!("Math")),
+        (Some(json!({"name": "Math"})), Value::Null), // the app could not read the note
+        (None, Value::Null),
+    ] {
+        let fields = manifest.as_object_mut().unwrap();
+        fields.remove("folder");
+        fields.extend(theirs.map(|folder| ("folder".to_string(), folder)));
+        let change = Change {
+            local: vec![(MANIFEST, manifest.to_string())],
+            ..Change::default()
+        };
+        assert!(library.apply(NOTE, None, change).unwrap());
+        assert_eq!(folder(), here);
+    }
+
+    // A damaged note does not keep the others from catching up.
+    app.save_row(NOTE, json!({"id": NOTE, "title": "t", "pages": []}));
+    let sql = "INSERT INTO notes VALUES ('damaged', '', 0, 0, '{', NULL)";
+    app.conn.execute(sql, []).unwrap();
+    let sql = "INSERT INTO cloud_synced (note, part, json) SELECT 'damaged', '', json
+        FROM cloud_synced WHERE part = ''";
+    app.conn.execute(sql, []).unwrap();
+    let sql = "UPDATE cloud_synced SET json = '{\"folder\":\"Math\"}' WHERE part = ''";
+    app.conn.execute(sql, []).unwrap();
+    catch_up(&app.conn).unwrap();
+    app.conn
+        .execute("DELETE FROM notes WHERE id = 'damaged'", [])
+        .unwrap();
+    assert_eq!(folder(), "Math");
 }
 
 #[test]

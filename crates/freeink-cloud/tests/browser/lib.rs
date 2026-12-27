@@ -17,6 +17,7 @@ mod disk {
     impl Disk {
         pub fn save(&self, _: Uuid, _: &Note, _: &Files) {}
         pub fn delete(&self, _: Uuid) {}
+        pub fn update(&self) {}
         pub fn change_account(&mut self, _: &Key) {}
         pub fn check(&self, _: Uuid, _: Option<&Note>, _: &Files) {}
         pub fn ids(&self) -> Vec<Uuid> {

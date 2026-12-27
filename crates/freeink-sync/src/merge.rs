@@ -348,7 +348,16 @@ pub fn manifests(
             _ => {}
         }
     }
-    let (mut doc, lost) = fields(base, &local, &remote, &["pages"]);
+    let (mut doc, lost) = fields(base, &local, &remote, &["folder", "pages"]);
+    // If both sides moved the note, that of the server counts. This is no conflict: nothing that
+    // somebody wrote is lost. No field is as good as `null`.
+    let folder = |v: &Value| v.get("folder").filter(|folder| !folder.is_null()).cloned();
+    let [ours, theirs] = [&local, &remote].map(folder);
+    let only_here = ours != theirs && theirs == base.and_then(folder);
+    let from = if only_here { &local } else { &remote };
+    if let Some(folder) = from.get("folder") {
+        doc.insert("folder".into(), folder.clone());
+    }
     let list = |v: Option<&Value>| -> Vec<String> {
         let pages = v.and_then(|v| v.get("pages")?.as_array());
         let pages = pages.into_iter().flatten().filter_map(Value::as_str);
@@ -552,6 +561,36 @@ mod tests {
         assert_eq!(merge(json!("a"), Value::Null), "a");
         assert_eq!(merge(Value::Null, json!("a")), "a");
         assert_eq!(merge(json!("a"), json!("b")), "b"); // and the client keeps a second note
+    }
+
+    #[test]
+    fn a_folder_is_no_reason_for_a_conflict() {
+        // "" is a note without the field, and "-" one with `null`.
+        let note = |folder: &str| match folder {
+            "" => json!({"title": "t", "pages": []}),
+            "-" => json!({"title": "t", "folder": null, "pages": []}),
+            _ => json!({"title": "t", "folder": folder, "pages": []}),
+        };
+        for (base, local, remote, expected) in [
+            (Some("a"), "b", "a", "b"),
+            (Some("a"), "a", "b", "b"),
+            (Some("a"), "b", "c", "c"),
+            (Some("a"), "-", "a", "-"),
+            (Some("a"), "a", "", ""),
+            (Some("a"), "-", "", ""),
+            (Some("a"), "-", "b", "b"),
+            (Some(""), "b", "-", "b"),
+            (Some("-"), "b", "", "b"),
+            (Some(""), "", "-", "-"),
+            (None, "a", "", "a"),
+            (None, "-", "a", "a"),
+            (None, "a", "b", "b"),
+        ] {
+            let base = base.map(note);
+            let (local, remote) = (note(local), note(remote));
+            let merged = manifests(base.as_ref(), &local, &remote, |_| false, |_| false);
+            assert_eq!((merged.doc, merged.lost), (note(expected), false));
+        }
     }
 
     #[test]
