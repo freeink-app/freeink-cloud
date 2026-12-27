@@ -33,11 +33,19 @@ impl Place {
         // Not one that the system gives to clients: those take it while the server is down.
         static NEXT: AtomicU16 = AtomicU16::new(0);
         let first = 10_000 + (std::process::id() % 20_000) as u16;
-        let mut ports = std::iter::from_fn(|| Some(first + NEXT.fetch_add(1, Ordering::SeqCst)));
-        let is_free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
+        let port = loop {
+            let port = first
+                .checked_add(NEXT.fetch_add(1, Ordering::SeqCst))
+                .expect("no free port");
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Ok(_) => break port,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                Err(e) => panic!("cannot bind the test server to localhost: {e}"),
+            }
+        };
         let place = Self {
             folder: Folder::new(),
-            port: ports.find(is_free).unwrap(),
+            port,
         };
         std::fs::create_dir_all(&place.folder.0).unwrap();
         place

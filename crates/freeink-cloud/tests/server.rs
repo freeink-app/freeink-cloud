@@ -174,6 +174,7 @@ fn bad_uploads_leave_nothing_behind() {
         400,
         "interrupted"
     );
+    assert_eq!(put(Hash::of(b"ink"), pieces(b"ink".to_vec(), true)), 400);
     assert_eq!(put(Hash::of(b""), Body::empty()), 400, "empty");
     let large = vec![7; MAX_OBJECT + 1];
     assert_eq!(

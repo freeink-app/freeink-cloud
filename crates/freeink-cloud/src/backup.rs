@@ -48,16 +48,20 @@ pub(crate) fn save(mut from: impl io::Read, to: &Path) -> io::Result<()> {
 
 /// An object as it was sent. `None` if it is missing or damaged.
 pub(crate) fn read(store: &Store, name: &str, hash: &Hash) -> io::Result<Option<Vec<u8>>> {
+    let Some(object) = store.get(name)? else {
+        return Ok(None);
+    };
     let mut bytes = Vec::new();
-    let read = store.get(name).and_then(|object| match object {
-        Some(object) => object.take(MAX_OBJECT as u64 + 1).read_to_end(&mut bytes),
-        None => Ok(0),
-    });
-    match read {
-        Ok(_) => Ok((Hash::of(&bytes) == *hash).then_some(bytes)),
-        // A bad place on the disk. The network of S3 is bad for all objects, and not for long.
+    object.take(MAX_OBJECT as u64 + 1).read_to_end(&mut bytes)?;
+    Ok((Hash::of(&bytes) == *hash).then_some(bytes))
+}
+
+/// The same for work that goes on with the other objects: a bad place on the disk is one that is
+/// damaged. The network of S3 is bad for all of them, and not for long.
+pub(crate) fn find(store: &Store, name: &str, hash: &Hash) -> io::Result<Option<Vec<u8>>> {
+    match read(store, name, hash) {
         Err(_) if matches!(store, Store::Folder(_)) => Ok(None),
-        Err(e) => Err(e),
+        found => found,
     }
 }
 
@@ -91,7 +95,7 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
         None => 0,
         Some((written, newest)) => {
             let last = at(&here)?;
-            if last.is_none() {
+            if last != Some(*written) {
                 demand_own(config, &db, &place, newest)?;
             }
             // The clock may have been wrong for one of them.
@@ -129,7 +133,7 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
     // The key for the backup may not be allowed to delete, and that is good.
     let tidied = at(&tidy)?.unwrap_or(0);
     let tidied = match remove_old(config, &place, before, time, tidied) {
-        Ok(()) => time - config.backup_keep,
+        Ok(until) => until,
         Err(e) => {
             tracing::warn!(why = %e, "old backups could not be removed");
             tidied
@@ -142,28 +146,28 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
 /// A new server with the settings of one that is gone would put an empty copy on top of the good
 /// ones, and remove those after some weeks.
 fn demand_own(config: &Config, db: &Db, place: &Store, newest: &str) -> Result<(), Fault> {
-    let Some(copy) = place.get(newest)? else {
-        return Ok(());
-    };
+    let copy = place
+        .get(newest)?
+        .ok_or_else(|| Fault::Broken("the backup is gone".into()))?;
     let file = config.new_file()?;
-    save(copy, &file)?;
     // A server keeps this one for all of its life, also when it comes back from a backup.
     let name = |conn: &Connection| -> Result<Vec<u8>, Fault> {
         let sql = "SELECT value FROM secrets WHERE name = 'names'";
         Ok(conn.query_row(sql, [], |r| r.get(0))?)
     };
-    let theirs = db::open_to_read(&file).and_then(|conn| name(&conn));
+    let theirs = save(copy, &file)
+        .map_err(Fault::from)
+        .and_then(|()| db::open_to_read(&file))
+        .and_then(|conn| name(&conn));
     let _ = fs::remove_file(&file);
-    let ours = db.read(|tx| name(tx))?;
-    // One that is damaged tells nothing.
-    match theirs {
-        Ok(theirs) if theirs != ours => Err(Fault::Broken(
+    if theirs? != db.read(|tx| name(tx))? {
+        return Err(Fault::Broken(
             "this place has the backup of another server. Bring that one back with `restore`, or \
              choose another place"
                 .into(),
-        )),
-        _ => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 /// A page has a revision for every few seconds that somebody writes on it. The server keeps them
@@ -212,7 +216,7 @@ fn copy_objects(
         let (account, hash, before): (i64, Hash, Option<String>) = row?;
         let to = in_backup(account, &hash);
         if !place.has(&to)? {
-            let Some(object) = read(&objects, &name(account, &hash), &hash)? else {
+            let Some(object) = find(&objects, &name(account, &hash), &hash)? else {
                 // Or `upkeep` was faster, and nobody needs it any more.
                 bad += db.write(|tx| {
                     let sql = "INSERT OR REPLACE INTO done
@@ -257,20 +261,25 @@ fn remove_old(
     copies: Vec<(i64, String)>,
     now: i64,
     tidied: i64,
-) -> Result<(), Fault> {
+) -> Result<i64, Fault> {
+    let until = now - config.backup_keep.max(2 * DAY);
     let mut days = BTreeSet::new();
     for (time, copy) in copies.iter().rev() {
         let is_new = *time > now - 2 * DAY;
-        if !is_new && (*time < now - config.backup_keep || !days.insert(time / DAY)) {
+        if !is_new && (*time < until || !days.insert(time / DAY)) {
             place.remove(copy)?;
         }
     }
     let conn = db::open_to_read(&config.data.join(db::FILE))?;
+    // A file can come back and go again. A newer backup may still need it.
     let mut stmt = conn.prepare(
         "SELECT account, hash FROM removed WHERE at >= ?1 AND at < ?2 AND NOT EXISTS
-            (SELECT 1 FROM objects AS o WHERE o.account = removed.account AND o.hash = removed.hash)",
+            (SELECT 1 FROM objects AS o WHERE o.account = removed.account AND o.hash = removed.hash)
+         AND account NOT IN (SELECT account FROM removed WHERE at >= ?2 AND hash IS NULL)
+         AND (hash IS NULL OR (account, hash) NOT IN
+            (SELECT account, hash FROM removed WHERE at >= ?2 AND hash IS NOT NULL))",
     )?;
-    let gone = stmt.query_map([tidied, now - config.backup_keep], |r| {
+    let gone = stmt.query_map([tidied, until], |r| {
         Ok((r.get(0)?, r.get::<_, Option<[u8; 32]>>(1)?))
     })?;
     for row in gone {
@@ -280,7 +289,7 @@ fn remove_old(
             None => place.remove_all(&format!("objects/{account}"))?,
         }
     }
-    Ok(())
+    Ok(until)
 }
 
 /// Brings a server back into an empty data folder. Returns how many objects were missing.
@@ -318,10 +327,10 @@ pub fn restore(config: &Config, from: &str, copy: Option<&str>) -> Result<u64, F
     for row in all {
         let (account, hash): (i64, Hash) = row?;
         let to = name(account, &hash);
-        if objects.has(&to)? {
+        if find(&objects, &to, &hash)?.is_some() {
             continue;
         }
-        match read(&place, &in_backup(account, &hash), &hash)? {
+        match find(&place, &in_backup(account, &hash), &hash)? {
             Some(object) => {
                 save(&object[..], &file)?;
                 objects.put(&to, &file, true)?;

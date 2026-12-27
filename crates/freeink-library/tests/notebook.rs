@@ -144,6 +144,10 @@ fn pages_without_a_good_id_get_one() {
     };
     assert!(library.apply(NOTE, Some(Some(seen.version)), sent).unwrap());
     assert!(library.waiting().unwrap().is_empty());
+    // A new page has no common version. Its neighbor still does.
+    app.save(NOTE, &[(2, page(3, "new"))]);
+    assert!(library.synced(NOTE, Uuid::from_u128(3)).unwrap().is_none());
+    assert!(library.synced(NOTE, Uuid::from_u128(2)).unwrap().is_some());
 
     // An older FreeInk forgets ids when something is undone. Another one doubles a page.
     let bare = json!({"items": []}).to_string();

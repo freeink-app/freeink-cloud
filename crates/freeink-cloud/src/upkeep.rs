@@ -27,14 +27,13 @@ impl Cloud {
         if self.is_clock_strange(now)? {
             return Ok(());
         }
-        self.when_due("upkeep", DAY, now, || {
-            self.upkeep(now)?;
-            // Every object once a week. S3 looks after its objects itself.
-            if !self.config.objects.starts_with("s3://") {
-                repair::check(&self.config, Some(now / DAY % 7))?;
-            }
-            Ok(())
-        })?;
+        self.when_due("upkeep", DAY, now, || self.upkeep(now))?;
+        // Every object once a week. S3 looks after its objects itself.
+        if !self.config.objects.starts_with("s3://") {
+            self.when_due("check", DAY, now, || {
+                repair::check(&self.config, Some(now / DAY % 7)).map(drop)
+            })?;
+        }
         self.when_due("thin", 10 * 60, now, || self.thin_recent(now))?;
         let Some(place) = &self.config.backup_to else {
             return Ok(());

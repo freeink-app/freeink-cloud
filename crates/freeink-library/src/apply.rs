@@ -1,7 +1,7 @@
 //! One step of the client, written at once or not at all.
 
 use crate::{
-    Fault, Notebook, Outcome, id_of, mark, marks, name, page_text, pages_of, position, read_page,
+    Notebook, Outcome, id_of, is_marked, mark, name, page_text, pages_of, position, read_page,
     text_of, version,
 };
 use freeink_sync::Error;
@@ -135,8 +135,7 @@ fn set_common(
     let Some(common) = common else {
         return never_common(conn, note, part);
     };
-    let is_marked = || Ok::<_, Fault>(marks(conn, note)?.iter().any(|m| m.0 == name(part)));
-    if part != MANIFEST && common.read.is_none() && !is_marked()? {
+    if part != MANIFEST && common.read.is_none() && !is_marked(conn, note, &name(part))? {
         let here = page_text(conn, note, part)?;
         let here = here.map(|text| read_page(&text)).transpose()?;
         let there = serde_json::from_str(&common.doc)?;

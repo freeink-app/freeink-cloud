@@ -8,13 +8,14 @@ use crate::content::{Common, Part, give_ids, shown};
 use crate::wire::{MANIFEST, Problem, Revision};
 use serde_json::Value;
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// What the server still has of a note.
 #[derive(Debug, Clone, Default)]
 pub struct History {
-    /// The newest first, and copies behind what came with them.
-    revisions: Vec<Revision>,
+    /// Newest first within each part. A conflict copy takes precedence in its own version.
+    parts: HashMap<Uuid, Vec<Revision>>,
 }
 
 /// A note as it was after a device sent something.
@@ -51,13 +52,23 @@ pub struct Deleted {
 }
 
 impl History {
-    fn new(mut revisions: Vec<Revision>) -> Self {
-        revisions.sort_by_key(|r| (Reverse(r.seq), r.copy));
-        Self { revisions }
+    fn new(revisions: Vec<Revision>) -> Self {
+        let mut history = Self::default();
+        for revision in revisions {
+            history
+                .parts
+                .entry(revision.part)
+                .or_default()
+                .push(revision);
+        }
+        for part in history.parts.values_mut() {
+            part.sort_by_key(|r| Reverse((r.seq, r.copy)));
+        }
+        history
     }
 
     fn of(&self, part: Uuid) -> impl DoubleEndedIterator<Item = &Revision> {
-        self.revisions.iter().filter(move |r| r.part == part)
+        self.parts.get(&part).into_iter().flatten()
     }
 
     /// The manifest tells whether the note was there, and which pages it had.
@@ -68,18 +79,18 @@ impl History {
 
     /// The versions before the present one, the newest first.
     pub fn versions(&self) -> Vec<Version> {
-        let mut all: Vec<Version> = Vec::new();
-        for r in &self.revisions {
-            let version = Version {
+        let mut revisions: Vec<_> = self.parts.values().flatten().collect();
+        revisions.sort_unstable_by_key(|r| (Reverse(r.seq), r.copy));
+        revisions.dedup_by_key(|r| (r.seq, r.copy));
+        let mut all: Vec<_> = revisions
+            .into_iter()
+            .map(|r| Version {
                 at: r.at,
                 device: r.device.clone(),
                 copy: r.copy,
                 seq: r.seq,
-            };
-            if all.last() != Some(&version) {
-                all.push(version);
-            }
-        }
+            })
+            .collect();
         if let Some(present) = all.iter().position(|v| !v.copy) {
             // Not if the note is deleted: then the present is no version.
             if self.manifest(&all[present]).is_some() {
@@ -291,6 +302,25 @@ mod tests {
             [(1, false), (1, false)],
         ];
         assert_eq!(seen.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn a_conflict_copy_wins_only_when_looking_at_that_copy() {
+        let page = Uuid::from_u128(2);
+        let history = History::new(vec![
+            revision(MANIFEST, 1, false, true),
+            revision(page, 1, false, true),
+            revision(MANIFEST, 1, true, true),
+            revision(page, 1, true, true),
+            revision(page, 2, false, true),
+        ]);
+        let versions = history.versions();
+        assert_eq!(versions.len(), 2);
+        for (version, copy) in versions.iter().zip([false, true]) {
+            assert_eq!(version.copy, copy);
+            assert_eq!(history.manifest(version).unwrap().copy, copy);
+            assert_eq!(history.page(version, page).unwrap().copy, copy);
+        }
     }
 
     #[test]

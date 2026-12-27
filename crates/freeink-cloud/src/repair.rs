@@ -1,7 +1,7 @@
 //! Finds objects that are missing or damaged, and brings them back.
 
 use crate::Fault;
-use crate::backup::{DAMAGED, copies, forget, in_backup, read, save};
+use crate::backup::{DAMAGED, copies, find, forget, in_backup, read, save};
 use crate::config::Config;
 use crate::db::{self, Db};
 use crate::objects::{Store, name};
@@ -56,18 +56,25 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
         Ok(read(&place, &in_backup(account, hash), hash)?)
     };
     let mut lost: Vec<Object> = Vec::new();
+    let mut unavailable = None;
     each(&conn, |(account, hash)| {
         let name = name(account, &hash);
-        let is_other_part = part.is_some_and(|part| part_of(&hash) != part);
-        if is_other_part || read(&objects, &name, &hash)?.is_some() {
+        if part.is_some_and(|part| part_of(&hash) != part) {
             return Ok(());
         }
+        let unreadable = match read(&objects, &name, &hash) {
+            Ok(Some(_)) => return Ok(()),
+            // The network is bad for all the others, too.
+            Err(why) if matches!(objects, Store::S3(_)) => return Err(why.into()),
+            found => found.err(),
+        };
         let sql = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
         if !conn.prepare_cached(sql)?.exists(params![account, hash.0])? {
             return Ok(()); // it went meanwhile
         }
         let copy = from_backup(account, &hash).unwrap_or_else(|why| {
-            tracing::warn!(?why, "the backup cannot be read");
+            let place = config.backup_to.as_deref().unwrap_or_default();
+            unavailable = Some((format!("{place}/{}", in_backup(account, &hash)), why));
             None
         });
         match copy {
@@ -76,17 +83,31 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
                 objects.put(&name, &file, true)?;
                 tracing::warn!("a damaged object came back from the backup");
             }
-            None => lost.push((account, hash)),
+            None => {
+                if let Some(why) = unreadable {
+                    unavailable = Some((format!("{}/{name}", config.objects), why.into()));
+                }
+                lost.push((account, hash));
+            }
         }
         Ok(())
     })?;
-    if !lost.is_empty() {
-        let why = "objects are missing or damaged, and not in the backup either";
-        tracing::error!(count = lost.len(), why, "run `freeink-cloud repair`");
-    }
     for n in part.map_or(0..7, |part| part..part + 1) {
         let is_bad = lost.iter().any(|(_, hash)| part_of(hash) == n);
         db.set_done(&format!("{DAMAGED}{n}"), i64::from(is_bad))?;
+    }
+    // A read failure does not prove that the object is gone. Repair must not drop its revisions.
+    if let Some((file, why)) = unavailable {
+        // The commands name it. The daily check writes into the log, which has no such names.
+        let file = part.map_or(file, |_| "an object".into());
+        return Err(Fault::Broken(format!(
+            "{file} cannot be read: {why}. Is the disk or the bucket there? If only this file is \
+             bad, move it away and run `freeink-cloud check` again"
+        )));
+    }
+    if !lost.is_empty() {
+        let why = "objects are missing or damaged, and not in the backup either";
+        tracing::error!(count = lost.len(), why, "run `freeink-cloud repair`");
     }
     Ok(lost)
 }
@@ -102,7 +123,7 @@ pub fn check_backup(config: &Config, place: &str) -> Result<u64, Fault> {
         save(place.get(copy)?.ok_or_else(missing)?, &file)?;
         let mut bad = 0;
         each(&db::open_to_read(&file)?, |(account, hash)| {
-            let object = read(&place, &in_backup(account, &hash), &hash)?;
+            let object = find(&place, &in_backup(account, &hash), &hash)?;
             bad += u64::from(object.is_none());
             Ok(())
         })?;
@@ -118,6 +139,16 @@ pub fn check_backup(config: &Config, place: &str) -> Result<u64, Fault> {
 /// objects could not be brought back.
 pub fn repair(config: &Config) -> Result<usize, Fault> {
     let lost = check(config, None)?;
+    if !lost.is_empty()
+        && let Some(to) = &config.backup_to
+        && copies(&Store::open_backup(to)?)?.is_empty()
+    {
+        return Err(Fault::Broken(
+            "objects are lost, and there is nothing in FREEINK_BACKUP_TO. Is the disk there? If \
+             there never was a backup, leave that setting empty and try again"
+                .into(),
+        ));
+    }
     forget(&Connection::open(config.data.join(db::FILE))?, &lost)?;
     check(config, None)?; // takes the alarm back
     Ok(lost.len())

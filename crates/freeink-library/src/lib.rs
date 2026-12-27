@@ -167,12 +167,9 @@ fn position(conn: &Connection) -> Outcome<Position> {
     Ok(position.unwrap_or_default())
 }
 
-/// The names of the parts that are marked, and whether they are sure to have changed.
-fn marks(conn: &Connection, note: &str) -> Outcome<Vec<(String, bool)>> {
-    let sql = "SELECT part, sure FROM cloud_changed WHERE note = ?1";
-    let mut stmt = conn.prepare_cached(sql)?;
-    let marks = stmt.query_map([note], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    Ok(marks.collect::<Result<_, _>>()?)
+fn is_marked(conn: &Connection, note: &str, part: &str) -> Outcome<bool> {
+    let sql = "SELECT 1 FROM cloud_changed WHERE note = ?1 AND part = ?2";
+    Ok(conn.prepare_cached(sql)?.exists([note, part])?)
 }
 
 fn mark(conn: &Connection, note: &str, part: Uuid, sure: bool) -> Outcome<()> {
@@ -340,7 +337,7 @@ impl Notebook {
             let doc = read_page(&json)?;
             return Ok(Some(Common { doc, read }));
         }
-        if part == MANIFEST || marks(&self.conn, note)?.iter().any(|m| m.0 == name(part)) {
+        if part == MANIFEST || is_marked(&self.conn, note, &name(part))? {
             return Ok(None);
         }
         let text = page_text(&self.conn, note, part)?;
@@ -377,7 +374,7 @@ impl Notebook {
         if version(&self.conn, note)?.is_none() {
             return Ok(None);
         }
-        let first = marks(&self.conn, note)?.iter().any(|(part, _)| part == "*");
+        let first = is_marked(&self.conn, note, "*")?;
         let mut seen = HashSet::new();
         let mut pages = pages_of(&self.conn, note)?.into_iter();
         if first || !pages.all(|page| page.is_some_and(|page| seen.insert(page))) {
@@ -396,11 +393,15 @@ impl Notebook {
             return Ok(None);
         };
         let here: HashSet<_> = pages_of(&self.conn, note)?.into_iter().flatten().collect();
-        let marked = marks(&self.conn, note)?.into_iter();
-        let marked = marked.filter_map(|(name, _)| part(&name));
-        let changed: BTreeSet<Uuid> = marked
-            .filter(|part| *part == MANIFEST || here.contains(part))
-            .collect();
+        let sql = "SELECT part FROM cloud_changed WHERE note = ?1";
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let marked = stmt.query_map([note], |r| Ok(part(&r.get::<_, String>(0)?)))?;
+        let mut changed = BTreeSet::new();
+        for id in marked {
+            if let Some(id) = id?.filter(|id| *id == MANIFEST || here.contains(id)) {
+                changed.insert(id);
+            }
+        }
         Ok(Some(LocalNote {
             version,
             modified,
