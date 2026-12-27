@@ -40,6 +40,8 @@ const FIRST_MESSAGE: usize = 16 * 1024;
 const PATIENCE: Duration = Duration::from_secs(30);
 const MESSAGE_TIME: Duration = Duration::from_secs(5 * 60);
 const PIECE: usize = 64 * 1024;
+const JSON: &str = "application/json";
+const UNREADABLE: &str = "This request cannot be understood";
 
 type App = State<Arc<Cloud>>;
 type Answer = Result<Response, Fault>;
@@ -83,7 +85,7 @@ impl IntoResponse for Fault {
 
 fn json(value: &impl Serialize) -> Response {
     let text = serde_json::to_vec(value).expect("messages are JSON");
-    ([(header::CONTENT_TYPE, "application/json")], text).into_response()
+    ([(header::CONTENT_TYPE, JSON)], text).into_response()
 }
 
 /// The body of a request, which is JSON.
@@ -104,10 +106,9 @@ impl<T: DeserializeOwned> FromRequest<Arc<Cloud>> for Message<T> {
                 return Err(Fault::Say(Problem::Internal, message));
             }
         };
-        let message = "This request cannot be understood";
         let read = serde_json::from_slice(&body);
         Ok(Self(
-            read.map_err(|_| Fault::Say(Problem::Invalid, message))?,
+            read.map_err(|_| Fault::Say(Problem::Invalid, UNREADABLE))?,
         ))
     }
 }

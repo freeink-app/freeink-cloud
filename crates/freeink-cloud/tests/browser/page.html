@@ -1,0 +1,15 @@
+<!doctype html>
+<title>FreeInk Cloud test</title>
+<script>
+  // The worker waits for the server. The page must not.
+  let last = performance.now(), longest = 0;
+  setInterval(() => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+  }, 5);
+  const done = (text) => fetch("/done", { method: "POST", body: text });
+  const worker = new Worker("/worker.js");
+  worker.onmessage = (e) => done(`${e.data}; the page stood still for ${longest.toFixed(0)} ms`);
+  worker.onerror = (e) => done("failed: " + e.message);
+</script>

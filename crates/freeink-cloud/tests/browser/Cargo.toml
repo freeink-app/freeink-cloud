@@ -1,0 +1,19 @@
+[package]
+name = "browser-test"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+
+# Built for wasm32-unknown-unknown by `tests/browser.rs`, and empty for everything else. The other
+# crates forbid unsafe code, and talking to JavaScript without a library needs it.
+[lib]
+path = "lib.rs"
+crate-type = ["cdylib"]
+
+[lints]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+freeink-sync.workspace = true
+getrandom.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

@@ -121,6 +121,32 @@ fn nobody_reaches_the_data_of_somebody_else() {
 }
 
 #[test]
+fn every_refusal_can_be_read_by_a_program() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let ann = User::new(&server, "ann");
+    let token = ann.api.token.as_deref();
+    for (method, path, body, status, problem) in [
+        ("GET", "/v1/changes?after=x", "", 400, Problem::Invalid),
+        ("GET", "/v1/notes/x", "", 400, Problem::Invalid),
+        ("GET", "/v1/objects/x", "", 400, Problem::Invalid),
+        ("DELETE", "/v1/sessions/x", "", 400, Problem::Invalid),
+        ("POST", "/v1/push", "{}", 400, Problem::Invalid),
+        ("OPTIONS", "/v1/push", "", 404, Problem::NotFound),
+        ("GET", "/v2/changes", "", 404, Problem::NotFound),
+    ] {
+        let (told, answer) = server.send(method, path, token, body);
+        let failure: Failure = serde_json::from_slice(&answer).expect(path);
+        assert_eq!((told, failure.error), (status, problem), "{path}");
+    }
+    // What a newer client says in addition does not matter.
+    let (status, _) = server.send("GET", "/v1/changes?after=0&new=1", token, "");
+    assert_eq!(status, 200);
+    let (status, _) = server.send("POST", "/v1/kdf", None, r#"{"user": "ann", "new": 1}"#);
+    assert_eq!(status, 200);
+}
+
+#[test]
 fn bad_uploads_leave_nothing_behind() {
     let folder = Folder::new();
     let mut config = config(&folder.0);

@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/freeink-sync", "crates/freeink-library", "crates/freeink-cloud"]
+members = [
+    "crates/freeink-sync",
+    "crates/freeink-library",
+    "crates/freeink-cloud",
+    "crates/freeink-cloud/tests/browser",
+]
 
 [workspace.package]
 version = "0.3.0"
@@ -13,7 +18,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
-uuid = { version = "1", features = ["v4", "serde"] }
+# In a browser, ids need a source of random numbers. This is the one that the keys use, too.
+uuid = { version = "1", features = ["v4", "serde", "rng-getrandom"] }
 getrandom = "0.4"
 
 [workspace.lints.rust]

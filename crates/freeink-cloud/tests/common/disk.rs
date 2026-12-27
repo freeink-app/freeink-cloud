@@ -3,7 +3,6 @@
 
 use super::library::{Note, page_ids};
 use freeink_library::{Notebook, Release, turn_off, turn_on};
-use freeink_sync::content::pdf_of;
 use freeink_sync::crypto::Key;
 use freeink_sync::merge::same;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -232,11 +231,4 @@ fn save_row(conn: &Connection, id: Uuid, note: &Note) {
             json = excluded.json";
     let values = params![id, title, created, note.modified, json.to_string()];
     conn.execute(sql, values).unwrap();
-}
-
-/// The files that a note shows.
-pub fn files_of(note: &Note) -> impl Iterator<Item = &str> {
-    let word = note.manifest["word"].as_str();
-    word.into_iter()
-        .chain(note.pages.values().filter_map(pdf_of))
 }

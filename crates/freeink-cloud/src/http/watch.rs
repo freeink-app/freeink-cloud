@@ -1,6 +1,6 @@
 //! For the administrator: whether the server is well, and what is written down about requests.
 
-use super::{Answer, App, OfRequest, PATIENCE, Stranger, work};
+use super::{Answer, App, JSON, OfRequest, PATIENCE, Stranger, UNREADABLE, work};
 use crate::objects::free_space;
 use crate::{Cloud, Fault, RESERVE, backup};
 use axum::Router;
@@ -10,6 +10,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use freeink_sync::wire::Problem;
 use futures_util::{StreamExt, stream};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -68,6 +69,12 @@ pub(super) async fn write_down(State(cloud): App, mut request: Request, next: Ne
         use tracing::Instrument;
         next.run(request.map(patient)).instrument(span).await
     };
+    // A number or an id that is none. Clients expect a `Failure`, and would take a text for the
+    // answer of a proxy.
+    let kind = response.headers().get(header::CONTENT_TYPE);
+    if response.status().is_client_error() && kind.is_none_or(|kind| kind != JSON) {
+        response = Fault::Say(Problem::Invalid, UNREADABLE).into_response();
+    }
     let (status, seconds) = (response.status().as_u16(), begin.elapsed().as_secs_f64());
     // Strangers must not fill the disk with these lines. The metrics count them all.
     if !route.contains("/health/") && route != "GET /v1/server" && status != 429 {

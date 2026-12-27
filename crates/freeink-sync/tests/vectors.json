@@ -1214,5 +1214,709 @@
    "11b458a0-dbb1-8100-915f-9784e2a6acbd",
    "24a555d7-807d-84b6-886b-266e3742e38a"
   ]
- }
+ },
+ "page": {
+  "doc": {
+   "template": "ruled",
+   "items": [
+    {
+     "kind": "stroke",
+     "id": "s",
+     "inkVersion": 2,
+     "tool": "pen",
+     "color": "#262e3a",
+     "width": 3.5,
+     "smoothing": "natural",
+     "points": [
+      {
+       "x": 108.0,
+       "y": 200.0,
+       "p": 0.42
+      },
+      {
+       "x": 180.25,
+       "y": 203.5,
+       "p": 0.56,
+       "tx": 12.0,
+       "ty": -30.0
+      },
+      {
+       "x": 260.0,
+       "y": 199.0,
+       "p": 0.68
+      }
+     ],
+     "cut": [
+      0.0,
+      12.5
+     ],
+     "erasures": [
+      {
+       "width": 20.0,
+       "points": [
+        {
+         "x": 150.0,
+         "y": 190.0
+        },
+        {
+         "x": 150.0,
+         "y": 210.0
+        }
+       ],
+       "even": true
+      }
+     ]
+    },
+    {
+     "kind": "shape",
+     "id": "f",
+     "shape": "arrow",
+     "x": 100.0,
+     "y": 300.0,
+     "x2": 300.0,
+     "y2": 340.0,
+     "width": 3.0,
+     "color": "#c0392b"
+    },
+    {
+     "kind": "text",
+     "id": "t",
+     "text": "Xin chào\nFreeInk",
+     "x": 108.0,
+     "y": 400.0,
+     "w": 500.0,
+     "size": 22.0,
+     "weight": 600,
+     "font": "Arial",
+     "color": "#262e3a"
+    },
+    {
+     "kind": "image",
+     "id": "i",
+     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+     "x": 108.0,
+     "y": 500.0,
+     "w": 120.0,
+     "h": 80.0,
+     "locked": false
+    }
+   ],
+   "pdf": {
+    "file": "5b0c2f8e",
+    "page": 0,
+    "height": 1056.0,
+    "parts": [
+     {
+      "left": 0.0,
+      "right": 816.0,
+      "top": 0.0,
+      "bottom": 400.0,
+      "at": 0.0,
+      "to": 400.0
+     },
+     {
+      "left": 0.0,
+      "right": 816.0,
+      "top": 400.0,
+      "bottom": 400.0,
+      "at": 400.0,
+      "to": 500.0,
+      "room": true
+     },
+     {
+      "left": 0.0,
+      "right": 816.0,
+      "top": 400.0,
+      "bottom": 956.0,
+      "at": 500.0,
+      "to": 1056.0
+     }
+    ]
+   }
+  },
+  "hash": "3fd19315a96d4eb138d92239dcb62fd9816eae243c405ec707e8e8df562d296c"
+ },
+ "manifests": [
+  {
+   "name": "a new page and a new title",
+   "base": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "local": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "x",
+     "c"
+    ]
+   },
+   "remote": {
+    "title": "u",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "changed_here": [],
+   "changed_there": [],
+   "result": {
+    "title": "u",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "x",
+     "c"
+    ]
+   },
+   "lost": false
+  },
+  {
+   "name": "one deletes a page",
+   "base": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "local": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "remote": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b"
+    ]
+   },
+   "changed_here": [],
+   "changed_there": [],
+   "result": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b"
+    ]
+   },
+   "lost": false
+  },
+  {
+   "name": "one deletes a page that the other one changed",
+   "base": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "local": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "remote": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b"
+    ]
+   },
+   "changed_here": [
+    "c"
+   ],
+   "changed_there": [],
+   "result": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "lost": false
+  },
+  {
+   "name": "one moves a page, the other one adds one",
+   "base": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "local": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "c",
+     "a",
+     "b"
+    ]
+   },
+   "remote": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c",
+     "d"
+    ]
+   },
+   "changed_here": [],
+   "changed_there": [],
+   "result": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "c",
+     "d",
+     "a",
+     "b"
+    ]
+   },
+   "lost": false
+  },
+  {
+   "name": "together they delete all",
+   "base": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "local": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "b"
+    ]
+   },
+   "remote": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a"
+    ]
+   },
+   "changed_here": [],
+   "changed_there": [],
+   "result": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b"
+    ]
+   },
+   "lost": false
+  },
+  {
+   "name": "two titles",
+   "base": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "local": {
+    "title": "l",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "remote": {
+    "title": "r",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "changed_here": [],
+   "changed_there": [],
+   "result": {
+    "title": "r",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "lost": true
+  },
+  {
+   "name": "no common version",
+   "base": null,
+   "local": {
+    "title": "t",
+    "created": 1,
+    "word": "w",
+    "pages": [
+     "a"
+    ]
+   },
+   "remote": {
+    "title": "t",
+    "created": 1,
+    "word": null,
+    "pages": [
+     "b"
+    ]
+   },
+   "changed_here": [],
+   "changed_there": [],
+   "result": {
+    "title": "t",
+    "created": 1,
+    "word": "w",
+    "pages": [
+     "a",
+     "b"
+    ]
+   },
+   "lost": false
+  }
+ ],
+ "unknown": {
+  "name": "a program that knows no `glow` and no `video` moves a stroke and adds one",
+  "before": {
+   "template": "ruled",
+   "mood": 1,
+   "items": [
+    {
+     "id": "v",
+     "kind": "video"
+    },
+    {
+     "id": "s",
+     "kind": "stroke",
+     "glow": 2,
+     "points": [
+      {
+       "x": 1.0,
+       "z": 7
+      }
+     ]
+    }
+   ]
+  },
+  "read": {
+   "template": "ruled",
+   "items": [
+    {
+     "id": "s",
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 1.0
+      }
+     ]
+    }
+   ]
+  },
+  "saved": {
+   "template": "dots",
+   "items": [
+    {
+     "id": "s",
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 5.0
+      }
+     ]
+    },
+    {
+     "id": "n",
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 9.0
+      }
+     ]
+    }
+   ]
+  },
+  "result": {
+   "template": "dots",
+   "mood": 1,
+   "items": [
+    {
+     "id": "v",
+     "kind": "video"
+    },
+    {
+     "id": "s",
+     "kind": "stroke",
+     "glow": 2,
+     "points": [
+      {
+       "x": 5.0,
+       "z": 7
+      }
+     ]
+    },
+    {
+     "id": "n",
+     "kind": "stroke",
+     "points": [
+      {
+       "x": 9.0
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "long_file": {
+  "size": 8388568,
+  "byte": "byte n is n modulo 251",
+  "key": "HhJmXqKLn9Gv1sbQBmlG67GLaJzwzax2lQiP1qEmzNk",
+  "objects": [
+   "52c02aaf1c8fb0141562323895a72dfd0c22953d127eb54aa2025178eb1013b5",
+   "4cf62e5fea1eb8d7390324bed63a4fba6c6a9206a16de86e9106755dff6d788e"
+  ]
+ },
+ "digest": {
+  "revs": [
+   "00000001-0000-4000-8000-000000000001",
+   "00abcdef-0000-4000-8000-000000abcdef",
+   "c2f7f4b0-13a4-4f0e-9d55-2f1f0f4e7a61"
+  ],
+  "digest": "c25c395e-13a4-4f0e-9d55-2f1f0fe5b78f"
+ },
+ "messages": {
+  "ServerInfo": {
+   "version": "0.3.0",
+   "protocol": [
+    1,
+    1
+   ],
+   "registration": "invite",
+   "max_object": 8388608,
+   "max_wait": 25
+  },
+  "Register": {
+   "user": "ann",
+   "invite": "0123456789abcdef01234567",
+   "kdf": {
+    "memory_kib": 65536,
+    "passes": 3,
+    "salt": "_Pmks6s1Ew9N1E9DChirAQ"
+   },
+   "password": {
+    "auth": "N2Q0sKzBaAzkJLqBFrMnCG4Rdh5TCUfgi0JRcUlaEX0",
+    "key": "ATplP7DnlHSZ4PIxmZVeN7pjy7sHQKeQcAbHr9j8mgcvCsDiAg7W-YEYRubn41BqtdMrcV7UdwAHf7n2Hjbw4A8lKIMKHyGF3A"
+   },
+   "recovery": {
+    "auth": "7BXfdP5B_gkqFYfyPxJHn3GuTjxpDZ3whPWdE9fposQ",
+    "key": "AetgLUmSF4ewn1_6zcn8nIZ4wZ9WnSmxmfnHpAkbPkWnrnuoh_JCuftSBtZCm9z68LhoZL0cI2eIwYUX1VT7K07y_kWsr-DvZQ"
+   },
+   "device": "laptop"
+  },
+  "SignedIn": {
+   "token": "5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f",
+   "key": "ATplP7DnlHSZ4PIxmZVeN7pjy7sHQKeQcAbHr9j8mgcvCsDiAg7W-YEYRubn41BqtdMrcV7UdwAHf7n2Hjbw4A8lKIMKHyGF3A"
+  },
+  "AskKdf": {
+   "user": "ann"
+  },
+  "Kdf": {
+   "memory_kib": 65536,
+   "passes": 3,
+   "salt": "_Pmks6s1Ew9N1E9DChirAQ"
+  },
+  "SignIn": {
+   "user": "ann",
+   "proof": {
+    "recovery": "7BXfdP5B_gkqFYfyPxJHn3GuTjxpDZ3whPWdE9fposQ"
+   },
+   "device": "phone"
+  },
+  "Account": {
+   "user": "ann",
+   "bytes": 4096,
+   "quota": 2147483648,
+   "sessions": [
+    {
+     "id": 1,
+     "device": "laptop",
+     "created": 1800000000,
+     "used": 1800000100,
+     "current": true
+    }
+   ]
+  },
+  "NewLocks": {
+   "proof": {
+    "password": "N2Q0sKzBaAzkJLqBFrMnCG4Rdh5TCUfgi0JRcUlaEX0"
+   },
+   "password": [
+    {
+     "memory_kib": 65536,
+     "passes": 3,
+     "salt": "_Pmks6s1Ew9N1E9DChirAQ"
+    },
+    {
+     "auth": "N2Q0sKzBaAzkJLqBFrMnCG4Rdh5TCUfgi0JRcUlaEX0",
+     "key": "ATplP7DnlHSZ4PIxmZVeN7pjy7sHQKeQcAbHr9j8mgcvCsDiAg7W-YEYRubn41BqtdMrcV7UdwAHf7n2Hjbw4A8lKIMKHyGF3A"
+    }
+   ],
+   "recovery": null,
+   "end_other_sessions": true
+  },
+  "DeleteAccount": {
+   "proof": {
+    "password": "N2Q0sKzBaAzkJLqBFrMnCG4Rdh5TCUfgi0JRcUlaEX0"
+   }
+  },
+  "Forget": {
+   "proof": {
+    "password": "N2Q0sKzBaAzkJLqBFrMnCG4Rdh5TCUfgi0JRcUlaEX0"
+   },
+   "notes": [
+    "00000001-0000-4000-8000-000000000001"
+   ]
+  },
+  "Changes": {
+   "parts": [
+    {
+     "note": "00000001-0000-4000-8000-000000000001",
+     "part": "00000002-0000-4000-8000-000000000002",
+     "rev": "00000003-0000-4000-8000-000000000003",
+     "seq": 7,
+     "at": 1800000000,
+     "device": "laptop",
+     "body": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     "copy": false
+    },
+    {
+     "note": "00000001-0000-4000-8000-000000000001",
+     "part": "00000000-0000-0000-0000-000000000000",
+     "rev": "00000004-0000-4000-8000-000000000004",
+     "seq": 7,
+     "at": 1800000000,
+     "device": "laptop",
+     "body": [],
+     "copy": false
+    }
+   ],
+   "seq": 7,
+   "era": "00000009-0000-4000-8000-000000000009",
+   "digest": "00000005-0000-4000-8000-000000000005",
+   "more": false
+  },
+  "Push": {
+   "note": "00000001-0000-4000-8000-000000000001",
+   "era": "00000009-0000-4000-8000-000000000009",
+   "seen": 7,
+   "parts": [
+    {
+     "part": "00000002-0000-4000-8000-000000000002",
+     "rev": "00000006-0000-4000-8000-000000000006",
+     "body": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     "files": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "copy": false
+    }
+   ]
+  },
+  "Pushed": {
+   "seq": 8
+  },
+  "Failure": {
+   "error": "missing_objects",
+   "message": "Some objects are missing",
+   "objects": [
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ]
+  }
+ },
+ "problems": [
+  "conflict",
+  "missing_objects",
+  "ahead",
+  "quota_exceeded",
+  "sign_in",
+  "wrong_proof",
+  "not_found",
+  "taken",
+  "invalid",
+  "too_large",
+  "too_many_requests",
+  "update_required",
+  "internal"
+ ]
 }

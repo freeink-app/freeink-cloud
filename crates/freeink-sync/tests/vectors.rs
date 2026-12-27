@@ -1,12 +1,12 @@
 //! `vectors.json` is for everybody who writes a client. If one of these changes, clients that are
 //! in use cannot read what this one writes.
 
-use freeink_sync::content::{Part, give_ids, page_ids};
-use freeink_sync::crypto::{Key, password_key, recovery_key};
+use freeink_sync::content::{Common, Part, Reader, content_hash, give_ids, page_ids};
+use freeink_sync::crypto::{Key, PIECE, password_key, recovery_key};
 use freeink_sync::merge;
-use freeink_sync::wire::{Hash, Kdf, Lock, MANIFEST};
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+use freeink_sync::wire::*;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 fn read<T: DeserializeOwned>(value: &Value) -> T {
@@ -19,9 +19,13 @@ fn bytes(hex: &Value) -> Vec<u8> {
     hex.map(byte).collect()
 }
 
+fn vectors() -> Value {
+    serde_json::from_str(include_str!("vectors.json")).unwrap()
+}
+
 #[test]
 fn vectors_fit() {
-    let all: Value = serde_json::from_str(include_str!("vectors.json")).unwrap();
+    let all = vectors();
     let account = Key::from_text(&read::<String>(&all["account_key"])).unwrap();
 
     let password = &all["password"];
@@ -95,4 +99,93 @@ fn vectors_fit() {
             case["name"]
         );
     }
+    for case in all["manifests"].as_array().unwrap() {
+        let base = Some(&case["base"]).filter(|base| !base.is_null());
+        let changed =
+            |side: &str, page: &str| case[side].as_array().unwrap().contains(&page.into());
+        let merged = merge::manifests(
+            base,
+            &case["local"],
+            &case["remote"],
+            |page| changed("changed_here", page),
+            |page| changed("changed_there", page),
+        );
+        assert_eq!(merged.doc, case["result"], "{}", case["name"]);
+        assert_eq!(merged.lost, case["lost"], "{}", case["name"]);
+    }
+
+    let page = &all["page"];
+    assert_eq!(page["hash"], Hash(content_hash(&page["doc"])).to_string());
+
+    let mut digest = Digest::default();
+    let revs: Vec<Uuid> = read(&all["digest"]["revs"]);
+    revs.into_iter().for_each(|rev| digest.flip(rev));
+    assert_eq!(digest, read(&all["digest"]["digest"]));
+
+    // A file of two objects.
+    let long = &all["long_file"];
+    let content: Vec<u8> = (0..read(&long["size"]))
+        .map(|n: u32| (n % 251) as u8)
+        .collect();
+    let key = account.of_file(Hash::of(&content));
+    let objects = content.chunks(PIECE).zip(0_u8..).map(|(piece, n)| {
+        let place = [&b"file\0\0\0"[..], &[n], b"\0\0\0\x02"].concat();
+        Hash::of(&key.seal(&place, piece)).to_string()
+    });
+    assert_eq!(long["key"], key.to_text());
+    assert_eq!(long["objects"], json!(objects.collect::<Vec<_>>()));
+}
+
+/// Only stands in: the vector says what the program could read.
+struct Nothing;
+
+impl Reader for Nothing {
+    fn page(&self, _: &Value) -> Option<Value> {
+        unreachable!()
+    }
+    fn item(&self, _: &Value) -> Option<Value> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn what_a_program_does_not_know_stays() {
+    let case = &vectors()["unknown"];
+    let common = Common {
+        doc: case["before"].clone(),
+        read: Some(case["read"].clone()),
+    };
+    assert_eq!(
+        common.with_unknown(&case["saved"], &Nothing),
+        case["result"]
+    );
+}
+
+/// The names of all fields are frozen, and fields that nobody knows do not matter.
+#[test]
+fn messages_keep_their_form() {
+    fn check<T: Serialize + DeserializeOwned>(all: &Value, name: &str) {
+        let message = &all["messages"][name];
+        let mut newer = message.clone();
+        newer["new"] = json!({"from": "a later version"});
+        let known: T = read(&newer);
+        assert_eq!(&serde_json::to_value(known).unwrap(), message, "{name}");
+    }
+    let all = vectors();
+    check::<ServerInfo>(&all, "ServerInfo");
+    check::<Register>(&all, "Register");
+    check::<SignedIn>(&all, "SignedIn");
+    check::<AskKdf>(&all, "AskKdf");
+    check::<Kdf>(&all, "Kdf");
+    check::<SignIn>(&all, "SignIn");
+    check::<Account>(&all, "Account");
+    check::<NewLocks>(&all, "NewLocks");
+    check::<DeleteAccount>(&all, "DeleteAccount");
+    check::<Forget>(&all, "Forget");
+    check::<Changes>(&all, "Changes");
+    check::<Push>(&all, "Push");
+    check::<Pushed>(&all, "Pushed");
+    check::<Failure>(&all, "Failure");
+    let problems: Vec<Problem> = read(&all["problems"]);
+    assert_eq!(json!(problems), all["problems"]);
 }
