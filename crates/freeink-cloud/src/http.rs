@@ -25,7 +25,7 @@ use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::Digest as _;
 use std::fs::File;
-use std::io::{Read, Write as _};
+use std::io::{BufWriter, Read, Write as _};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -424,7 +424,7 @@ fn object_name(text: &str) -> Result<Hash, Fault> {
 /// little memory. No thread waits for a slow client: there are only some hundred for everybody.
 struct Upload {
     path: PathBuf,
-    file: File,
+    file: BufWriter<File>,
     content: sha2::Sha256,
     size: usize,
 }
@@ -470,7 +470,7 @@ async fn put_object(
         }
         let path = c.config.new_file()?;
         Ok(Upload {
-            file: File::create(&path)?,
+            file: BufWriter::with_capacity(PIECE, File::create(&path)?),
             path,
             content: sha2::Sha256::new(),
             size: 0,
@@ -490,7 +490,8 @@ async fn put_object(
             return Err(INCOMPLETE);
         }
         c.check_quota(caller, hash, size)?; // the client may not have told the size
-        upload.file.sync_all()?;
+        upload.file.flush()?;
+        upload.file.get_ref().sync_all()?;
         c.add_object(caller, hash, size, &upload.path)
     };
     work_for(caller, cloud, add).await?;

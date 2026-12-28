@@ -75,12 +75,16 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
     }
     let objects = Store::open(&config.objects)?;
     let file = config.new_file()?;
-    let from_backup = |account, hash: &Hash| -> Result<_, Fault> {
+    let mut backup = None;
+    let mut from_backup = |account, hash: &Hash| -> Result<_, Fault> {
         let Some(place) = &config.backup_to else {
             return Ok(None);
         };
-        let place = Store::open_backup(place)?;
-        Ok(read(&place, &in_backup(account, hash), hash)?)
+        let store = match &backup {
+            Some(store) => store,
+            None => backup.insert(Store::open_backup(place)?),
+        };
+        Ok(read(store, &in_backup(account, hash), hash)?)
     };
     let mut lost: Vec<Object> = Vec::new();
     let mut unavailable = None;

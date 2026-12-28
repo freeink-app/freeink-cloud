@@ -104,7 +104,21 @@ fn strangers_get_little_memory_and_few_lines_in_the_log() {
     for n in 0..100 {
         server.send(&format!("METHOD{n}"), "/v1/push", None, "");
     }
-    assert!(server.metrics().lines().count() < 20);
+    server.send("GET", "/v1/server", None, "");
+    let metrics = server.metrics();
+    assert!(metrics.lines().count() < 20);
+    // Prometheus requires all samples of one metric family to stay in one contiguous block.
+    let mut seen = Vec::new();
+    for line in metrics.lines() {
+        let family = line.split(['{', ' ']).next().unwrap();
+        if seen.last() != Some(&family) {
+            assert!(
+                !seen.contains(&family),
+                "interleaved metric {family}:\n{metrics}"
+            );
+            seen.push(family);
+        }
+    }
 }
 
 #[test]

@@ -79,7 +79,10 @@ pub struct Written {
 pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
     let place = Store::open_backup(to)?;
     let before = copies(&place)?;
-    let time = now();
+    let mut time = now();
+    while before.iter().any(|(written, _)| *written == time) {
+        time += 1;
+    }
     // The server uses the same database, and may write to it meanwhile.
     let db = Db::open(&config.data)?;
     // When this server wrote there last, and up to when everything is gone that had to go.
@@ -110,7 +113,7 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
         drop(conn);
         let name = format!("db/{time}.db");
         File::options().write(true).open(&copy)?.sync_all()?;
-        place.put(&name, &copy, false)?;
+        place.put(&name, &copy, true)?;
         Ok(Written { name, new, bad })
     };
     let done = write();
@@ -195,12 +198,26 @@ fn copy_objects(
     let objects = Store::open(&config.objects)?;
     let (mut new, mut bad) = (0, 0);
     let skipped = skipped(to);
+    db.write(|tx| {
+        let sql = "DELETE FROM done WHERE substr(name, 1, length(?1)) = ?1
+            AND substr(name, length(?1) + 1) NOT IN
+                (SELECT account || ' ' || lower(hex(hash)) FROM objects
+                 WHERE account = CAST(substr(name, length(?1) + 1) AS INTEGER))";
+        Ok(tx.execute(sql, [&skipped])?)
+    })?;
     let mut stmt = conn.prepare(
-        "SELECT account, hash, name FROM objects
-         LEFT JOIN done ON name = ?2 || account || ' ' || lower(hex(hash))
-         WHERE added >= ?1 OR name IS NOT NULL OR (account, hash) IN
-            (SELECT account, hash FROM revisions JOIN revision_objects USING (account, rev)
-             WHERE at >= ?1)",
+        "WITH changed AS (
+            SELECT account, hash FROM objects WHERE added >= ?1
+            UNION
+            SELECT account, hash FROM revisions JOIN revision_objects USING (account, rev)
+                WHERE at >= ?1
+            UNION
+            SELECT account, hash FROM objects
+                WHERE EXISTS (SELECT 1 FROM done WHERE substr(name, 1, length(?2)) = ?2)
+                AND ?2 || account || ' ' || lower(hex(hash)) IN (SELECT name FROM done))
+         SELECT account, hash, (SELECT name FROM done
+            WHERE name = ?2 || account || ' ' || lower(hex(hash)))
+         FROM changed",
     )?;
     let all = stmt.query_map(params![since, skipped], |r| {
         Ok((r.get(0)?, Hash(r.get(1)?), r.get(2)?))
@@ -402,6 +419,31 @@ pub(crate) fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), F
         "UPDATE revisions SET until = NULL WHERE copy = 0 AND seq =
             (SELECT max(seq) FROM revisions AS r WHERE r.copy = 0 AND r.account = revisions.account
                 AND r.note = revisions.note AND r.part = revisions.part)",
+        [],
+    )?;
+    tx.execute(
+        "DELETE FROM notes WHERE NOT EXISTS (
+            SELECT 1 FROM revisions AS r
+            WHERE r.account = notes.account AND r.note = notes.note)",
+        [],
+    )?;
+    tx.execute(
+        "UPDATE notes SET
+            -- Of some notes only copies are left, which stay in the history.
+            seq = coalesce((SELECT max(seq) FROM revisions AS r
+                WHERE r.account = notes.account AND r.note = notes.note AND NOT r.copy), seq),
+            deleted = (SELECT at FROM revisions AS r
+                WHERE r.account = notes.account AND r.note = notes.note
+                    AND r.part = ?1 AND r.until IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM revision_objects AS o
+                        WHERE o.account = r.account AND o.rev = r.rev))",
+        [freeink_sync::wire::MANIFEST],
+    )?;
+    tx.execute(
+        "UPDATE notes SET purged = CASE WHEN deleted IS NULL THEN 0 ELSE NOT EXISTS (
+            SELECT 1 FROM revisions AS r
+            JOIN revision_objects AS o ON o.account = r.account AND o.rev = r.rev
+            WHERE r.account = notes.account AND r.note = notes.note) END",
         [],
     )?;
     let mut stmt = tx.prepare("SELECT id FROM accounts")?;

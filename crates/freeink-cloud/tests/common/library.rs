@@ -276,6 +276,20 @@ impl Library for Shared {
         both!(state, state.records.keys().copied().collect(), recorded())
     }
 
+    fn revisit(&self, program: &str) -> Result<Vec<Uuid>, Error> {
+        let state = self.0.borrow();
+        let ours: Vec<Uuid> = state
+            .records
+            .iter()
+            .filter(|(_, r)| {
+                r.partly_read_by.as_deref().is_some_and(|by| by != program)
+                    || r.stuck.as_deref().is_some_and(|by| by != program)
+            })
+            .map(|(note, _)| *note)
+            .collect();
+        both!(state, ours, revisit(program))
+    }
+
     fn waiting(&self) -> Result<Vec<Uuid>, Error> {
         let notes: Vec<Uuid> = self.0.borrow().notes.keys().copied().collect();
         for note in notes {

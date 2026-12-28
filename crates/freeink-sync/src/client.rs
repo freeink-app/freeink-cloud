@@ -131,6 +131,10 @@ pub trait Library {
     fn set_position(&mut self, position: Position) -> Result<(), Error>;
     /// Every note that has a record.
     fn recorded(&self) -> Result<Vec<Uuid>, Error>;
+    /// Recorded notes that were `stuck` or `partly_read_by` another version of the program.
+    fn revisit(&self, _program: &str) -> Result<Vec<Uuid>, Error> {
+        self.recorded()
+    }
     /// Notes with something in `LocalNote::changed`, and those whose record `has_work`. If the
     /// program deletes a note, its `MANIFEST` counts as changed, and nothing else.
     fn waiting(&self) -> Result<Vec<Uuid>, Error>;
@@ -213,7 +217,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             let sent = self.finish_push(note);
             report.keep(sent)?;
         }
-        for note in self.library.recorded()? {
+        for note in self.library.revisit(self.program)? {
             let record = self.library.record(note)?;
             if record.partly_read_by.is_some_and(|by| by != self.program) {
                 self.show_again(note)?;
