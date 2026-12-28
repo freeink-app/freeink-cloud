@@ -222,7 +222,7 @@ Sharing with FreeInk:
 
 How `freeink-library` follows what the app writes:
 - Turning the cloud on adds tables and triggers to `freeink.db`, all with names that begin with `cloud_`. Turning it off removes them. The app writes its notes as before, and so does an older one with the same library.
-- A trigger notes the id of each page that is written, and keeps its text from before the first change: that is the common version for merging. Every other page is its own common version, so nothing is stored twice.
+- A trigger notes the id of each page that is written, and keeps its text from before the first change, also if the page is removed first: that is the common version for merging. Every other page is its own common version, so nothing is stored twice.
 - The app and the worker have connections of their own. What the app has in memory is protected by a gate: before a note is written, the worker tells the app what it will write. The app saves the note first, or refuses while somebody writes there. Afterwards it hears whether the note was written.
 - A note in which nobody wrote yet, such as the welcome note of a new computer, is not sent until it is changed. Otherwise every computer would add one.
 - **Folders** came with FreeInk 1.26, and with `folder` in the manifest. An app that knows none saves a note without the field. That does not take the note out: the field of the common version counts, and `null` says "in none". `catch_up` at the start of an app gives such rows their folders again, and marks those of which the cloud does not know.

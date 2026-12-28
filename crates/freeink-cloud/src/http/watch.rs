@@ -139,9 +139,13 @@ async fn show_metrics(State(cloud): App) -> Answer {
         let mut line = |name: &str, value: String| {
             let _ = writeln!(text, "freeink_{name} {value}");
         };
-        for (route, status, count, seconds) in c.metrics.all() {
+        let all = c.metrics.all();
+        for (route, status, count, _) in &all {
             let labels = format!("{{route=\"{route}\",status=\"{status}\"}}");
             line(&format!("requests_total{labels}"), count.to_string());
+        }
+        for (route, status, _, seconds) in &all {
+            let labels = format!("{{route=\"{route}\",status=\"{status}\"}}");
             line(
                 &format!("request_seconds_total{labels}"),
                 seconds.to_string(),

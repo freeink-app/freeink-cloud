@@ -239,6 +239,11 @@ fn a_push_is_done_once_or_not_at_all() {
     // The answer was lost, so the client asks again, also after others went on.
     ann.write(note, one, "2");
     assert_eq!(ann.api.push(&first).unwrap().seq, 1);
+    let later = Push {
+        seen: 2,
+        ..first.clone()
+    };
+    assert_eq!(ann.api.push(&later).unwrap().seq, 1);
     assert_eq!(ann.history(note, one), ["2", "1"]);
 
     let lacks = PushPart {
@@ -272,6 +277,21 @@ fn a_push_is_done_once_or_not_at_all() {
         ..deleted(two)
     };
     refused(ann.push(note, vec![again, deleted(one)]), Problem::Invalid);
+    // Reusing a revision on another note, as a copy, or mixed with a new part in a later push.
+    let other_note = Uuid::from_u128(99);
+    let cross_note = PushPart {
+        rev: part.rev,
+        ..deleted(one)
+    };
+    refused(ann.push(other_note, vec![cross_note]), Problem::Invalid);
+    let as_copy = PushPart {
+        rev: part.rev,
+        copy: true,
+        ..part.clone()
+    };
+    refused(ann.push(note, vec![as_copy]), Problem::Invalid);
+    let mixed = vec![part.clone(), ann.part(two, "sneaky")];
+    refused(ann.push(note, mixed), Problem::Invalid);
     refused(ann.push(note, vec![]), Problem::Invalid);
     refused(
         ann.push(note, vec![deleted(one), deleted(one)]),

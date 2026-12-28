@@ -50,7 +50,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 return Ok(true);
             }
             let local = self.library.local(note)?;
-            let sending = self.next_push(note, &record, local.as_ref())?;
+            let (sending, rest) = self.next_push(note, &record, local.as_ref())?;
             let version = Some(local.as_ref().map(|l| l.version));
             if sending.is_empty() {
                 // Only marks of pages that are gone everywhere, or a note that was deleted before
@@ -69,6 +69,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 .drain(..sending.iter().filter(|s| s.copy).count());
             let parts = sending.iter().filter(|s| !s.copy).map(|s| s.part);
             let change = Change {
+                mark: rest,
                 unmark: parts.collect(),
                 record: Some(Record {
                     pending: Some(Pending {
@@ -92,13 +93,14 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         Ok(false)
     }
 
-    /// The next parts to send: pages first, so that a manifest never names one that is missing.
+    /// The next parts to send, and deleted pages that have to wait for the push after this one.
+    /// Pages go first, so that a manifest never names one that is missing.
     fn next_push(
         &self,
         note: Uuid,
         record: &Record,
         local: Option<&LocalNote>,
-    ) -> Result<Vec<Sending>, Error> {
+    ) -> Result<(Vec<Sending>, Vec<Uuid>), Error> {
         let send = |part, doc: Option<Value>, modified, copy| Sending {
             part,
             rev: Uuid::new_v4(),
@@ -127,7 +129,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 }
             };
             all.extend(parts.iter().map(|p| send(*p, None, modified, false)));
-            return Ok(all);
+            return Ok((all, Vec::new()));
         };
         let here = self.pages_here(note)?;
         let mut size = 0;
@@ -137,7 +139,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             .filter(|p| **p != MANIFEST && here.contains(p))
         {
             if size > PUSH_TEXT || all.len() + 1 >= MAX_PARTS {
-                return Ok(all); // the next push goes on
+                return Ok((all, Vec::new())); // the next push goes on
             }
             let doc = self
                 .full(note, *page)?
@@ -149,6 +151,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             all.push(send(MANIFEST, self.full(note, MANIFEST)?, modified, false));
         }
         // After the manifest that does not name them any more, or others would bring them back.
+        let mut rest = Vec::new();
         for page in record
             .known
             .keys()
@@ -156,9 +159,11 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         {
             if all.len() < MAX_PARTS {
                 all.push(send(*page, None, modified, false));
+            } else {
+                rest.push(*page);
             }
         }
-        Ok(all)
+        Ok((all, rest))
     }
 
     /// Sends the pending push of a note, perhaps once more. Returns its number, or `None` if there

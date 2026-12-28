@@ -168,6 +168,58 @@ fn pages_without_a_good_id_get_one() {
 }
 
 #[test]
+fn deleting_a_page_and_changing_another_keeps_its_common_version() {
+    let app = App::new();
+    let [a, b, c] = [1, 2, 3].map(Uuid::from_u128);
+    app.save(
+        NOTE,
+        &[(0, page(1, "a")), (1, page(2, "b")), (2, page(3, "c"))],
+    );
+    turn_on(&app.conn, &[]).unwrap();
+    // As if an older version had turned the cloud on.
+    let old = "DROP INDEX cloud_unread; DROP INDEX cloud_busy; DROP TRIGGER cloud_writes;
+        CREATE TRIGGER cloud_writes AFTER INSERT ON pages BEGIN SELECT 1; END";
+    app.conn.execute_batch(old).unwrap();
+    catch_up(&app.conn).unwrap();
+    catch_up(&app.conn).unwrap();
+    let mut library = app.library(&Key::random());
+    let seen = library.local(NOTE).unwrap().unwrap();
+    let sent = Change {
+        record: Some(Record::default()),
+        unmark: seen.changed.into_iter().collect(),
+        synced: [MANIFEST, a, b, c]
+            .map(|part| {
+                let doc = library.doc(NOTE, part).unwrap().unwrap();
+                (part, Some(Common { doc, read: None }.to_text()))
+            })
+            .into(),
+        ..Change::default()
+    };
+    assert!(library.apply(NOTE, Some(Some(seen.version)), sent).unwrap());
+    let before_b = library.doc(NOTE, b).unwrap().unwrap();
+
+    // As `NotebookStore::write_note` saves `[A, B, C] -> [B', C]`: row 1 (`B`) is deleted before
+    // `C` moves forward and `B'` is written over row 0.
+    app.conn
+        .execute_batch(&format!(
+            "DELETE FROM pages WHERE note_id = '{NOTE}' AND n >= 1 AND n < 2;
+             UPDATE pages SET n = -1 - n WHERE note_id = '{NOTE}' AND n >= 2;
+             UPDATE pages SET n = -1 - 1 - n WHERE note_id = '{NOTE}' AND n < 0;
+             INSERT OR REPLACE INTO pages (note_id, n, json) VALUES ('{NOTE}', 0, '{}');",
+            page(2, "b changed")
+        ))
+        .unwrap();
+    app.save_row(NOTE, json!({"id": NOTE, "title": "t", "pages": []}));
+    assert_eq!(
+        library.synced(NOTE, b).unwrap(),
+        Some(Common {
+            doc: before_b,
+            read: None
+        })
+    );
+}
+
+#[test]
 fn some_notes_wait_until_somebody_writes_in_them() {
     let app = App::new();
     let other = Uuid::from_u128(8);
@@ -187,6 +239,12 @@ fn some_notes_wait_until_somebody_writes_in_them() {
     assert_eq!(library.waiting().unwrap(), [NOTE, other]);
 
     assert!(is_on(&app.conn).unwrap());
+    // An older FreeInk turns the cloud off, too, and knows only these.
+    let sql = "SELECT group_concat(name, ' ' ORDER BY name) FROM sqlite_schema
+        WHERE type = 'trigger'";
+    let triggers: String = app.conn.query_row(sql, [], |r| r.get(0)).unwrap();
+    let old = "cloud_adds cloud_deletes cloud_replaces cloud_saves cloud_writes";
+    assert_eq!(triggers, old);
     turn_off(&app.conn).unwrap();
     assert!(!is_on(&app.conn).unwrap());
     app.save(NOTE, &[(0, page(1, "Bye"))]);

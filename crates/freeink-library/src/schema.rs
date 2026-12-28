@@ -12,16 +12,60 @@ pub fn id_of(json: &str) -> String {
     format!(r#"CASE WHEN substr({json}, 1, 7) = '{{"id":"' THEN substr({json}, 8, 36) END"#)
 }
 
-pub fn create() -> String {
-    let (id, old, new) = (id_of("json"), id_of("o.json"), id_of("NEW.json"));
+fn unchanged(note: &str, part: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM cloud_changed c
+             WHERE c.note = {note} AND c.part IN ({part}, '*'))
+         AND NOT EXISTS (SELECT 1 FROM cloud_synced c WHERE c.note = {note} AND c.part = {part})"
+    )
+}
+
+/// The triggers on pages. An older FreeInk takes those with these two names away when it turns the
+/// cloud off. Any other would stay, and nothing could be saved any more.
+fn page_triggers() -> String {
+    let [id, gone, new] = ["o.json", "OLD.json", "NEW.json"].map(id_of);
     let loud = "NOT EXISTS (SELECT 1 FROM cloud_quiet)";
-    let unchanged = |note: &str, part: &str| {
-        format!(
-            "NOT EXISTS (SELECT 1 FROM cloud_changed c
-                 WHERE c.note = {note} AND c.part IN ({part}, '*'))
-             AND NOT EXISTS (SELECT 1 FROM cloud_synced c WHERE c.note = {note} AND c.part = {part})"
-        )
-    };
+    let unchanged_old = unchanged("o.note_id", &id);
+    format!(
+        "CREATE TRIGGER cloud_replaces BEFORE INSERT ON pages WHEN {loud} BEGIN
+             INSERT INTO cloud_synced (note, part, json) SELECT o.note_id, {id}, o.json
+                 FROM pages o WHERE o.note_id = NEW.note_id AND o.n = NEW.n
+                 AND {id} IS NOT NULL AND {unchanged_old};
+             -- An older FreeInk writes all pages behind a new or deleted one again. When one comes
+             -- to a place in front of its old one, that still has the text from before.
+             INSERT INTO cloud_synced (note, part, json) SELECT o.note_id, {id}, o.json
+                 FROM pages o WHERE o.note_id = NEW.note_id AND {id} = {new} AND o.n != NEW.n
+                 AND {unchanged_old} LIMIT 1;
+             INSERT INTO cloud_changed (note, part) SELECT NEW.note_id, {new}
+                 WHERE {new} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cloud_changed
+                     WHERE note = NEW.note_id AND part = {new});
+         END;
+         -- FreeInk removes a page before it writes the same one to another place.
+         CREATE TRIGGER cloud_writes BEFORE DELETE ON pages WHEN {loud} BEGIN
+             INSERT INTO cloud_synced (note, part, json) SELECT OLD.note_id, {gone}, OLD.json
+                 WHERE {gone} IS NOT NULL AND {};
+         END;",
+        unchanged("OLD.note_id", &gone),
+    )
+}
+
+const INDEXES: &str = "
+    CREATE INDEX cloud_busy ON cloud_notes (note) WHERE busy;
+    CREATE INDEX cloud_unread ON cloud_notes (note)
+        WHERE record ->> '$.stuck' IS NOT NULL OR record ->> '$.partly_read_by' IS NOT NULL;";
+
+/// For a cloud that an older version turned on: whether it needs `upgrade`.
+pub const IS_OLD: &str = "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema
+    WHERE type = 'index' AND name = 'cloud_unread')";
+
+pub fn upgrade() -> String {
+    let triggers = page_triggers();
+    format!("DROP TRIGGER cloud_replaces; DROP TRIGGER cloud_writes; {triggers} {INDEXES}")
+}
+
+pub fn create() -> String {
+    let (id, page_triggers) = (id_of("json"), page_triggers());
+    let loud = "NOT EXISTS (SELECT 1 FROM cloud_quiet)";
     let saved = |row: &str, really: &str| {
         format!(
             "INSERT INTO cloud_notes (note) SELECT {row}.id
@@ -68,21 +112,8 @@ pub fn create() -> String {
          CREATE TABLE cloud_quiet (x INTEGER);
          CREATE INDEX cloud_page ON pages (note_id, {id}, n);
 
-         CREATE TRIGGER cloud_replaces BEFORE INSERT ON pages WHEN {loud} BEGIN
-             INSERT INTO cloud_synced (note, part, json) SELECT o.note_id, {old}, o.json
-                 FROM pages o WHERE o.note_id = NEW.note_id AND o.n = NEW.n
-                 AND {old} IS NOT NULL AND {unchanged_old};
-         END;
-         -- An older FreeInk writes all pages behind a new or deleted one again. When one comes to
-         -- a place in front of its old one, that still has the text from before.
-         CREATE TRIGGER cloud_writes AFTER INSERT ON pages WHEN {loud} BEGIN
-             INSERT INTO cloud_synced (note, part, json) SELECT o.note_id, {old}, o.json
-                 FROM pages o WHERE o.note_id = NEW.note_id AND {old} = {new} AND o.n != NEW.n
-                 AND {unchanged_old} LIMIT 1;
-             INSERT INTO cloud_changed (note, part) SELECT NEW.note_id, {new}
-                 WHERE {new} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cloud_changed
-                     WHERE note = NEW.note_id AND part = {new});
-         END;
+         {page_triggers}
+         {INDEXES}
          CREATE TRIGGER cloud_adds AFTER INSERT ON notes WHEN {loud} BEGIN
              {added} {touched}
          END;
@@ -95,7 +126,6 @@ pub fn create() -> String {
              DELETE FROM cloud_changed WHERE note = OLD.id;
              INSERT INTO cloud_changed (note, part, sure) VALUES (OLD.id, '', 1);
          END;",
-        unchanged_old = unchanged("o.note_id", &old),
         added = saved("NEW", "1"),
         // The app also saves notes in which nobody wrote.
         saved = saved("NEW", "(version >= 0 OR NEW.modified != OLD.modified)"),

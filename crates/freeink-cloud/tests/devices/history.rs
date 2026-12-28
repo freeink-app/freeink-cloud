@@ -325,6 +325,8 @@ fn a_conflict_on_every_page_of_a_long_note_gets_into_the_history() {
     let folder = Folder::new();
     let server = Server::new(&folder);
     let mut both = [true, false].map(|n| Computer::new(&server, n));
+    let disk = crate::common::disk::Disk::new(&folder.0.join("long.db"), &both[0].key, &[], false);
+    both[0].library.0.borrow_mut().disk = Some(disk);
     let all = |text| (100..1300).map(|id| (id, text)).collect::<Vec<_>>();
     both[0].write(&all("ruled"));
     both.iter_mut().for_each(Computer::sync);
@@ -337,6 +339,35 @@ fn a_conflict_on_every_page_of_a_long_note_gets_into_the_history() {
         page.iter().any(|revision| revision.copy)
     });
     assert_eq!(lost.count(), 1200);
+
+    // Deleting more than 1000 pages also takes two pushes, even if the program stops right after
+    // the first one finishes and the other computer writes meanwhile.
+    both[0].write(&all("plain"));
+    both.iter_mut().for_each(Computer::sync);
+    both[0].write(&[(100, "kept")]);
+    // Step 0 is `set_position` in `pull`, step 1 writes `pending`, step 2 finishes the first push.
+    both[0].library.0.borrow_mut().crash_in = Some((2, true));
+    assert!(both[0].client(|c| c.sync()).is_err());
+    both[0].library.0.borrow_mut().crash_in = None;
+    assert!(both[0].library.0.borrow().records[&NOTE].pending.is_none());
+    assert!(both[0].library.0.borrow().has_work());
+    both[1].sync();
+    both[1].write(&[(100, "edited there")]);
+    both[1].sync();
+    both[0].sync();
+    both[1].sync();
+    assert!(!both[0].library.0.borrow().has_work());
+    let active = both[0]
+        .api
+        .note(NOTE)
+        .unwrap()
+        .into_iter()
+        .filter(|r| !r.body.is_empty())
+        .count();
+    assert_eq!(
+        active, 2,
+        "only the manifest and the one remaining page stay"
+    );
 }
 
 #[test]

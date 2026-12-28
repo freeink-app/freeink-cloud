@@ -153,18 +153,22 @@ impl Cloud {
         let pushed = self.db.write(|tx| {
             // The client did not hear the answer and asks again. Some of the revisions may have
             // left the history since, but all of them were here.
-            let sql =
-                "SELECT seq, part FROM revisions WHERE account = ?1 AND rev = ?2 AND note = ?3";
+            let sql = "SELECT seq, note, part, copy FROM revisions WHERE account = ?1 AND rev = ?2";
             let mut stmt = tx.prepare_cached(sql)?;
             let mut before = Vec::new();
             for part in &push.parts {
-                let row = stmt.query_row(params![account, part.rev, push.note], |r| {
-                    Ok((r.get::<_, u64>(0)?, r.get::<_, Uuid>(1)? == part.part))
+                let row = stmt.query_row(params![account, part.rev], |r| {
+                    let same = r.get::<_, Uuid>(1)? == push.note
+                        && r.get::<_, Uuid>(2)? == part.part
+                        && r.get::<_, bool>(3)? == part.copy;
+                    Ok((r.get::<_, u64>(0)?, same))
                 });
                 before.extend(row.optional()?);
             }
             if let Some(&(seq, _)) = before.first() {
-                if before.iter().all(|b| *b == (seq, true)) {
+                // Whoever has seen that push already sends another one if some parts are new.
+                let same = before.len() == push.parts.len() || push.seen < seq;
+                if same && before.iter().all(|b| *b == (seq, true)) {
                     return Ok(Pushed { seq });
                 }
                 let message = "A revision was used for something else";
@@ -289,27 +293,40 @@ impl Cloud {
         Ok(pushed)
     }
 
-    /// Which objects a client still has to upload. The others stay for some days, also if nothing
-    /// needs them yet.
+    /// Which objects a client still has to upload. Those that nothing needs yet stay for some days.
+    /// If one goes with an old revision before the push, that asks for it again.
     pub fn missing_objects(&self, caller: &Caller, hashes: &[Hash]) -> Result<Vec<Hash>, Fault> {
-        self.db.write(|tx| {
-            let mut find =
-                tx.prepare_cached("SELECT added FROM objects WHERE account = ?1 AND hash = ?2")?;
-            let mut touch = tx
-                .prepare_cached("UPDATE objects SET added = ?3 WHERE account = ?1 AND hash = ?2")?;
-            let mut missing = Vec::new();
+        let now = now();
+        let (missing, stale) = self.db.read(|tx| {
+            let mut find = tx.prepare_cached(
+                "SELECT added < ?3 AND NOT EXISTS
+                    (SELECT 1 FROM revision_objects WHERE account = ?1 AND hash = ?2)
+                 FROM objects WHERE account = ?1 AND hash = ?2",
+            )?;
+            let (mut missing, mut stale) = (Vec::new(), Vec::new());
             for hash in hashes {
-                let added = find.query_row(params![caller.account, hash.0], |r| r.get::<_, i64>(0));
-                match added.optional()? {
+                let row = find.query_row(params![caller.account, hash.0, now - DAY], |r| {
+                    r.get::<_, bool>(0)
+                });
+                match row.optional()? {
                     None => missing.push(*hash),
-                    Some(added) if added < now() - DAY => {
-                        touch.execute(params![caller.account, hash.0, now()])?;
-                    }
-                    Some(_) => {}
+                    Some(true) => stale.push(*hash),
+                    Some(false) => {}
                 }
             }
-            Ok(missing)
-        })
+            Ok((missing, stale))
+        })?;
+        if !stale.is_empty() {
+            self.db.write(|tx| {
+                let sql = "UPDATE objects SET added = ?3 WHERE account = ?1 AND hash = ?2";
+                let mut touch = tx.prepare_cached(sql)?;
+                for hash in stale {
+                    touch.execute(params![caller.account, hash.0, now])?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(missing)
     }
 
     /// Whether an account may add an object of this size. One that is there already takes no space.

@@ -28,10 +28,13 @@ fn a_backup_with_gaps_is_still_good_for_the_rest() {
     ann.write(note, MANIFEST, "title");
     let first = backup::backup(&config("first"), &to).unwrap();
     assert_eq!((first.new, first.bad), (3, 0));
-    // A second one writes only what is new.
+    // A second one writes only what is new, and another one in the same second gets its own name.
     ann.write(note, page, "newest");
-    std::thread::sleep(std::time::Duration::from_millis(1100)); // names are seconds
-    assert_eq!(backup::backup(&config("first"), &to).unwrap().new, 1);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let second = backup::backup(&config("first"), &to).unwrap();
+    let third = backup::backup(&config("first"), &to).unwrap();
+    assert_eq!((second.new, third.new), (1, 0));
+    assert_ne!(third.name, second.name);
 
     let name = |content: &str| {
         let name = freeink_cloud::objects::name(1, &Hash::of(content.as_bytes()));
@@ -308,6 +311,45 @@ fn a_damaged_object_does_not_stop_a_backup() {
     }
     assert!(has("good"));
 
+    // If a skipped object is deleted before the next backup, its note in `done` is cleaned up.
+    ann.write(Uuid::new_v4(), MANIFEST, "ephemeral");
+    std::fs::remove_file(object("ephemeral")).unwrap();
+    assert_eq!(
+        backup::backup(&config, config.backup_to.as_ref().unwrap())
+            .unwrap()
+            .bad,
+        1
+    );
+    server
+        .cloud
+        .db
+        .write(|tx| {
+            let h = Hash::of(b"ephemeral");
+            tx.execute(
+                "DELETE FROM revisions WHERE rev IN (SELECT rev FROM revision_objects WHERE hash = ?1)",
+                [h.0],
+            )?;
+            tx.execute("DELETE FROM objects WHERE hash = ?1", [h.0])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        backup::backup(&config, config.backup_to.as_ref().unwrap())
+            .unwrap()
+            .bad,
+        0
+    );
+    let stale_skipped: bool = server
+        .cloud
+        .db
+        .read(|tx| {
+            Ok(tx
+                .prepare("SELECT 1 FROM done WHERE name LIKE 'skipped %'")?
+                .exists([])?)
+        })
+        .unwrap();
+    assert!(!stale_skipped);
+
     // The objects are all there, but a page of the database is not as it was.
     let place = to.to_string_lossy();
     assert_eq!(repair::check_backup(&config, &place).unwrap(), 0);
@@ -434,19 +476,49 @@ fn damaged_objects_are_found_within_a_week_and_come_back_from_the_backup() {
     let bad: Vec<_> = all.iter().filter(|c| read(c).unwrap() != **c).collect();
     assert_eq!(bad, [&all[7]]);
     assert_eq!(server.send("GET", "/health/backup", None, "").0, 503);
-    assert_eq!(repair::check(&config, None).unwrap().len(), 1);
+    // A note that was deleted and later brought back falls back to deleted if the reviving object
+    // is lost, so `upkeep` still purges its older objects after 30 days.
+    let revived = Uuid::new_v4();
+    let page = Uuid::new_v4();
+    let parts = vec![ann.part(page, "old page"), ann.part(MANIFEST, "v1")];
+    ann.push(revived, parts).unwrap();
+    ann.push(revived, vec![common::user::deleted(MANIFEST)])
+        .unwrap();
+    ann.write(revived, MANIFEST, "v2");
+    std::fs::remove_file(folder.0.join("data/objects").join(name("v2"))).unwrap();
+    // Of this note only a copy in the history is left.
+    let copy = PushPart {
+        copy: true,
+        ..ann.part(page, "a copy")
+    };
+    let only_copy = Uuid::new_v4();
+    let parts = vec![copy, ann.part(MANIFEST, "gone")];
+    ann.push(only_copy, parts).unwrap();
+    std::fs::remove_file(folder.0.join("data/objects").join(name("gone"))).unwrap();
+
+    assert_eq!(repair::check(&config, None).unwrap().len(), 3);
     let token = ann.api.token.take();
     drop(server);
 
     // The devices learn that the server lacks it, because the digest is that of the others.
-    assert_eq!(repair::repair(&config).unwrap(), 1);
+    assert_eq!(repair::repair(&config).unwrap(), 3);
     let server = Server::with(config);
     let mut api = server.api();
     api.token = token;
     let changes = api.changes(0).unwrap();
     let mut digest = Digest::default();
     changes.parts.iter().for_each(|p| digest.flip(p.rev));
-    assert_eq!((changes.parts.len(), changes.digest), (19, digest));
+    assert_eq!((changes.parts.len(), changes.digest), (21, digest));
+    let known = |tx: &rusqlite::Transaction| {
+        let sql = "SELECT 1 FROM notes WHERE note = ?1";
+        Ok(tx.prepare(sql)?.exists([only_copy])?)
+    };
+    assert!(server.cloud.db.read(known).unwrap());
+    server.cloud.upkeep(now() + 31 * DAY).unwrap();
+    assert!(
+        api.get(Hash::of(b"old page")).is_err(),
+        "the revived note reverted to deleted, so its old page was purged"
+    );
     assert_ne!(
         server.send("GET", "/health/backup", None, "").1,
         b"objects are missing or damaged"

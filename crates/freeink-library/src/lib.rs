@@ -118,6 +118,11 @@ pub fn catch_up(conn: &Connection) -> rusqlite::Result<()> {
     if !is_on(conn)? {
         return Ok(());
     }
+    if conn.query_row(schema::IS_OLD, [], |r| r.get(0))? {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        tx.execute_batch(&schema::upgrade())?;
+        tx.commit()?;
+    }
     // A damaged note must not stop the others.
     let kind = "CASE WHEN json_valid(notes.json)
         THEN coalesce(json_type(notes.json, '$.folder'), 'missing') END";
@@ -385,12 +390,16 @@ impl Notebook {
 
     /// Parts that were saved as they were before did not change.
     fn drop_marks(&self, note: &str) -> Outcome<()> {
+        let id = id_of("p.json");
         let sql = format!(
-            "DELETE FROM cloud_changed WHERE note = ?1 AND NOT sure AND EXISTS (
-                SELECT 1 FROM cloud_synced s JOIN pages p ON p.note_id = s.note AND {} = s.part
-                WHERE s.note = cloud_changed.note AND s.part = cloud_changed.part
-                    AND s.read IS NULL AND s.json = p.json)",
-            id_of("p.json")
+            "DELETE FROM cloud_changed WHERE note = ?1 AND NOT sure AND (
+                (part NOT IN ('', '*') AND NOT EXISTS (
+                    SELECT 1 FROM pages p WHERE p.note_id = cloud_changed.note
+                        AND {id} = cloud_changed.part))
+                OR EXISTS (
+                    SELECT 1 FROM cloud_synced s JOIN pages p ON p.note_id = s.note AND {id} = s.part
+                    WHERE s.note = cloud_changed.note AND s.part = cloud_changed.part
+                        AND s.read IS NULL AND s.json = p.json))"
         );
         self.conn.prepare_cached(&sql)?.execute([note])?;
         // Every save marks the manifest.
@@ -431,12 +440,15 @@ impl Notebook {
             return Ok(None);
         };
         let here: HashSet<_> = pages_of(&self.conn, note)?.into_iter().flatten().collect();
-        let sql = "SELECT part FROM cloud_changed WHERE note = ?1";
+        let sql = "SELECT part, sure FROM cloud_changed WHERE note = ?1";
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let marked = stmt.query_map([note], |r| Ok(part(&r.get::<_, String>(0)?)))?;
+        let marked = stmt.query_map([note], |r| {
+            Ok((part(&r.get::<_, String>(0)?), r.get::<_, bool>(1)?))
+        })?;
         let mut changed = BTreeSet::new();
-        for id in marked {
-            if let Some(id) = id?.filter(|id| *id == MANIFEST || here.contains(id)) {
+        for row in marked {
+            let (id, sure) = row?;
+            if let Some(id) = id.filter(|id| sure || *id == MANIFEST || here.contains(id)) {
                 changed.insert(id);
             }
         }
@@ -526,6 +538,25 @@ impl Library for Notebook {
             let sql = "SELECT note FROM cloud_notes WHERE record IS NOT NULL ORDER BY note";
             let mut stmt = self.conn.prepare_cached(sql)?;
             let notes = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            let notes = notes.map(|note| Ok(part(&note?)));
+            Ok(notes
+                .collect::<Outcome<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect())
+        };
+        Ok(read()?)
+    }
+
+    fn revisit(&self, program: &str) -> Result<Vec<Uuid>, Error> {
+        let read = || -> Outcome<Vec<Uuid>> {
+            let sql = "SELECT note FROM cloud_notes
+                WHERE (record ->> '$.stuck' IS NOT NULL
+                    OR record ->> '$.partly_read_by' IS NOT NULL)
+                AND (record ->> '$.partly_read_by' != ?1 OR record ->> '$.stuck' != ?1)
+                ORDER BY note";
+            let mut stmt = self.conn.prepare_cached(sql)?;
+            let notes = stmt.query_map([program], |r| r.get::<_, String>(0))?;
             let notes = notes.map(|note| Ok(part(&note?)));
             Ok(notes
                 .collect::<Outcome<Vec<_>>>()?

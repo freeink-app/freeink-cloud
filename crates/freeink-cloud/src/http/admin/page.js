@@ -188,9 +188,9 @@ function make(name, set = {}, ...inside) {
 }
 
 function sentence(text) {
-  const translated = t().translate(text);
+  const translated = t().translate(String(text ?? ""));
   const trimmed = translated.replace(/\.+$/, "");
-  return trimmed[0].toUpperCase() + trimmed.slice(1) + ".";
+  return trimmed ? trimmed[0].toUpperCase() + trimmed.slice(1) + "." : "";
 }
 
 function size(bytes) {
@@ -258,8 +258,10 @@ async function ask(path, body) {
   } catch {
     throw new Refused(t().noAnswer);
   }
-  if (response.status === 401) sign_out(sentence(answer.message));
-  if (!response.ok) throw new Refused(sentence(answer.message));
+  const message = () =>
+    typeof answer?.message === "string" && answer.message ? sentence(answer.message) : t().noAnswer;
+  if (response.status === 401) sign_out(message());
+  if (!response.ok) throw new Refused(message());
   if (path === "state") return answer;
   if (answer.Err) throw new Refused(sentence(answer.Err));
   if (answer.Ok === false) throw new Refused(t().notThere);
