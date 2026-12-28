@@ -11,7 +11,7 @@ x-log: &log
 services:
   server:
     # Downloaded, or built from this folder with `--build`.
-    image: ghcr.io/freeink-app/freeink-cloud:0.5.0
+    image: ghcr.io/freeink-app/freeink-cloud:0.6.0
     build: .
     restart: unless-stopped
     logging: *log
