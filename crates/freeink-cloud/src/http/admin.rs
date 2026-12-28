@@ -1,15 +1,15 @@
-//! The page for the administrator, on an address of its own.
+//! The page for the administrator, at `/admin`. It is there only while it has a password.
 //!
 //! Every request has the password in a header, which no other page can make a browser send. So
 //! there are no cookies and nothing to keep.
 
-use super::{Answer, App, FIRST_MESSAGE, Message, Stranger, answer, token, work};
+use super::{Answer, App, FIRST_MESSAGE, Message, NOTHING, Stranger, answer, token, work};
 use crate::accounts::Row;
 use crate::{Cloud, Fault, RESERVE, backup};
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::http::{HeaderMap, HeaderValue, header, request::Parts};
-use axum::middleware;
+use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post};
 use freeink_sync::wire::{Problem, Registration};
@@ -20,25 +20,38 @@ use std::sync::Arc;
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
     connect-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-pub fn admin(cloud: Arc<Cloud>) -> Router {
+pub(super) fn routes(cloud: &Arc<Cloud>) -> Router<Arc<Cloud>> {
     let file = |kind: &'static str, text: &'static str| {
-        get(async move || ([(header::CONTENT_TYPE, kind)], text))
+        get(async move |_: Stranger| ([(header::CONTENT_TYPE, kind)], text))
     };
     let page = include_str!("admin/page.html");
     let script = include_str!("admin/page.js");
     let style = include_str!("admin/page.css");
     Router::new()
-        .route("/", file("text/html; charset=utf-8", page))
-        .route("/page.js", file("text/javascript; charset=utf-8", script))
-        .route("/page.css", file("text/css; charset=utf-8", style))
-        .route("/state", get(state))
-        .route("/invite", post(invite))
-        .route("/uninvite", post(uninvite))
-        .route("/quota", post(quota))
-        .route("/delete", post(delete))
+        .route("/admin", file("text/html; charset=utf-8", page))
+        .route(
+            "/admin/page.js",
+            file("text/javascript; charset=utf-8", script),
+        )
+        .route("/admin/page.css", file("text/css; charset=utf-8", style))
+        .route("/admin/state", get(state))
+        .route("/admin/invite", post(invite))
+        .route("/admin/uninvite", post(uninvite))
+        .route("/admin/quota", post(quota))
+        .route("/admin/delete", post(delete))
         .layer(DefaultBodyLimit::max(FIRST_MESSAGE))
         .layer(middleware::map_response(safe))
-        .with_state(cloud)
+        .layer(middleware::from_fn_with_state(cloud.clone(), only_if_on))
+}
+
+/// Without a password nobody can tell this server from one that has no such page.
+async fn only_if_on(State(cloud): App, request: Request, next: Next) -> Result<Response, Fault> {
+    if work(cloud.clone(), |c| c.has_admin_page()).await? {
+        return Ok(next.run(request).await);
+    }
+    let (mut parts, _) = request.into_parts();
+    Stranger::from_request_parts(&mut parts, &cloud).await?;
+    Err(NOTHING)
 }
 
 async fn safe(mut response: Response) -> Response {
@@ -131,13 +144,7 @@ fn say<T>(done: Result<T, Fault>) -> Result<Result<T, String>, Fault> {
     }
 }
 
-/// Without this, one administrator could not tell what another one did.
-fn note(what: &str) {
-    tracing::info!(what, "the admin page");
-}
-
 async fn invite(State(cloud): App, _: Admin) -> Answer {
-    note("a new invitation");
     answer(cloud, |c| say(c.new_invite())).await
 }
 
@@ -147,7 +154,6 @@ struct Uninvite {
 }
 
 async fn uninvite(State(cloud): App, _: Admin, Message(ask): Message<Uninvite>) -> Answer {
-    note("an invitation taken back");
     answer(cloud, move |c| say(c.remove_invite(&ask.name))).await
 }
 
@@ -158,7 +164,6 @@ struct Quota {
 }
 
 async fn quota(State(cloud): App, _: Admin, Message(ask): Message<Quota>) -> Answer {
-    note("the space of an account");
     let bytes = u64::from(ask.mb) << 20;
     answer(cloud, move |c| say(c.set_quota(&ask.user, bytes))).await
 }
@@ -169,7 +174,6 @@ struct Delete {
 }
 
 async fn delete(State(cloud): App, _: Admin, Message(ask): Message<Delete>) -> Answer {
-    note("an account deleted");
     let done = answer(cloud.clone(), move |c| say(c.remove_user(&ask.user))).await;
     // If this fails or the server stops, the next `upkeep` does it.
     tokio::task::spawn_blocking(move || cloud.clear_deleted_accounts());

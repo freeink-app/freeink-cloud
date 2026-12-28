@@ -42,7 +42,7 @@ async function ask(path, body) {
   if (path !== "state") Object.assign(set, { method: "POST", body: JSON.stringify(body ?? {}) });
   let response, answer;
   try {
-    response = await fetch(path, set);
+    response = await fetch(`admin/${path}`, set);
     answer = await response.json();
   } catch {
     throw new Refused("The server does not answer.");
