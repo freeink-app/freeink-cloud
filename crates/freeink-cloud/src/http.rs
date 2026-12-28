@@ -3,7 +3,6 @@
 mod admin;
 mod watch;
 
-pub use admin::admin;
 pub use watch::{Metrics, metrics};
 use watch::{has_backup, ready, write_down};
 
@@ -44,6 +43,7 @@ const MESSAGE_TIME: Duration = Duration::from_secs(5 * 60);
 const PIECE: usize = 64 * 1024;
 const JSON: &str = "application/json";
 const UNREADABLE: &str = "This request cannot be understood";
+const NOTHING: Fault = Fault::Say(Problem::NotFound, "There is nothing here");
 
 type App = State<Arc<Cloud>>;
 type Answer = Result<Response, Fault>;
@@ -229,10 +229,11 @@ pub fn app(cloud: Arc<Cloud>) -> Router {
         .route("/health/backup", get(has_backup))
         .layer(DefaultBodyLimit::max(MESSAGE));
     let objects = Router::new().route("/v1/objects/{hash}", put(put_object).get(get_object));
-    let nothing = async |_: Stranger| Fault::Say(Problem::NotFound, "There is nothing here");
+    let nothing = async |_: Stranger| NOTHING;
     first
         .merge(messages)
         .merge(objects)
+        .merge(admin::routes(&cloud))
         .fallback(nothing)
         .method_not_allowed_fallback(nothing)
         .layer(middleware::from_fn_with_state(cloud.clone(), write_down))

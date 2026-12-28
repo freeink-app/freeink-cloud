@@ -143,7 +143,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - Every query is keyed by the account of the session. Ids from a client never prove ownership. One test per endpoint tries another user's data and must get 404.
 - The server checks size and hash while streaming to disk. Pushes, pages and parts have hard limits.
 - Abuse: limits per IP and account in memory, quotas, and registration that is `invite` (default), `open` or `closed`. The server cannot scan content, so complaints are handled per account.
-- **The admin page** has an address of its own, which is off by default and must not be public. Its password is 256 random bits, of which the server has the hash, and it is in a header of every request: no other page can make a browser send that. The page loads nothing from elsewhere, and text from the server never becomes HTML in it. It can do what the commands can do, and nothing more. The log says what was done, without names.
+- **The admin page** is at `/admin` of the server, so that an administrator needs only a browser. It is there only while it has a password: 256 random bits, made by a command, of which the server keeps the hash. The password is in a header of every request, which no other page can make a browser send, and wrong ones are limited by address. The page loads nothing from elsewhere, and text from the server never becomes HTML in it. It can do what the commands can do, and nothing more. In 0.5.0 it had an address of its own instead, which needed a tunnel and two settings.
 
 ## 7. Accounts
 

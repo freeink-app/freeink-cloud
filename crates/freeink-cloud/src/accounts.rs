@@ -102,7 +102,7 @@ pub struct Room {
 }
 
 impl Cloud {
-    /// Makes a new password for the admin page. The one before stops working.
+    /// Makes a new password for the admin page, and with that the page. The one before stops working.
     pub fn new_admin_password(&self) -> Result<String, Fault> {
         let password = secret()?;
         self.db.write(|tx| {
@@ -110,6 +110,17 @@ impl Cloud {
             tx.execute(sql, [hashed(&password)])?;
             Ok(password)
         })
+    }
+
+    /// Without a password there is no admin page.
+    pub fn remove_admin_page(&self) -> Result<bool, Fault> {
+        let sql = "DELETE FROM secrets WHERE name = 'admin'";
+        self.db.write(|tx| Ok(tx.execute(sql, [])? > 0))
+    }
+
+    pub fn has_admin_page(&self) -> Result<bool, Fault> {
+        let sql = "SELECT 1 FROM secrets WHERE name = 'admin'";
+        self.db.read(|tx| Ok(tx.prepare_cached(sql)?.exists([])?))
     }
 
     pub fn is_admin(&self, password: &str) -> Result<bool, Fault> {

@@ -127,27 +127,18 @@ An account that is full keeps working on its devices, but new changes stay there
 
 It shows the same in a browser: whether the server is well, the last backup, the accounts and their space, the invitations and the requests. There you can invite somebody, change the space of an account and delete one. It shows no notes, because the server cannot read them.
 
-It is off until you give it an address of its own. With Docker, put this into a file `compose.override.yaml` beside `compose.yaml`:
-
-```yaml
-services:
-  server:
-    environment:
-      FREEINK_ADMIN_BIND: 0.0.0.0:8081 # inside of the container
-    ports:
-      - 127.0.0.1:8081:8081
-```
-
-Then:
+It is off until you make a password for it:
 
 ```sh
-docker compose up -d
-docker compose exec server freeink-cloud admin   # prints the password, only this once
+freeink-cloud admin       # turns it on, and prints a new password, only this once
+freeink-cloud admin off   # turns it off
 ```
 
-The page is now at `http://127.0.0.1:8081` of the server, and nobody else reaches it. From your own computer, open a tunnel with `ssh -L 8081:127.0.0.1:8081 <server>` and go to `http://127.0.0.1:8081` there. **Never make this address public**, also not through a proxy or a tunnel with a public name: whoever has the password can delete every account.
+The page is then at `https://<your domain>/admin`, and there is nothing to restart. Without a password, that address says that there is nothing.
 
-If you lose the password, or somebody else has seen it, run `freeink-cloud admin` again. The one before stops working at once. The password is not in backups, so a restored server needs a new one.
+**Whoever has the password can delete every account.** So keep it in a password manager, and use the page over `https` only. It is too long to be guessed. If you lose it, or somebody else has seen it, run `freeink-cloud admin` again: the one before stops working at once. It is not in backups, so on a restored server the page is off.
+
+If you want a second lock, let your proxy ask who comes to `/admin`, for example with Cloudflare Access, or let it refuse that path from outside.
 
 ## Settings
 
@@ -170,7 +161,6 @@ All settings are environment variables. [.env.example](../.env.example) lists th
 | `FREEINK_BACKUP_KEEP_DAYS` | 35 | How long copies and their objects stay, at least two days |
 | `FREEINK_OBJECTS` | in the data folder | `s3://bucket/folder`, or another folder |
 | `FREEINK_METRICS_BIND` | off | Address for Prometheus, such as `127.0.0.1:9090` |
-| `FREEINK_ADMIN_BIND` | off | Address of the [admin page](#the-admin-page), such as `127.0.0.1:8081` |
 | `FREEINK_LOG` | `info` | `error`, `warn`, `info` or `debug` |
 
 Places in S3 need `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION` for some companies. With `BACKUP_` in front they are for the backup only.

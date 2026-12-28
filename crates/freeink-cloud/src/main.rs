@@ -17,7 +17,8 @@ const HELP: &str = "The FreeInk Cloud server. Settings come from the environment
   freeink-cloud accounts                List the accounts and their space
   freeink-cloud quota <user> <MB>       Give an account more or less space
   freeink-cloud delete <user>           Delete an account and its notes
-  freeink-cloud admin                   Print a new password for the admin page
+  freeink-cloud admin                   Turn on the page /admin, and print a new password for it
+  freeink-cloud admin off               Turn that page off
   freeink-cloud backup [place]          Back up to a folder or s3://bucket/folder
   freeink-cloud restore <place> [copy]  Bring back a backup into an empty data folder
   freeink-cloud check                   Look at every object, and fetch bad ones from the backup
@@ -78,10 +79,12 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             cloud.clear_deleted_accounts()
         }
         ["admin"] => {
-            if config.admin_bind.is_none() {
-                eprintln!("Set FREEINK_ADMIN_BIND, too. Without it there is no admin page.");
-            }
             println!("{}", Cloud::open_beside(config)?.new_admin_password()?);
+            Ok(())
+        }
+        ["admin", "off"] => {
+            let was_on = Cloud::open_beside(config)?.remove_admin_page()?;
+            println!("{}", if was_on { "It is off." } else { "It was off." });
             Ok(())
         }
         ["backup"] => match config.backup_to.clone() {
@@ -184,11 +187,6 @@ async fn serve(config: Config) -> Result<(), Fault> {
     if let Some(bind) = cloud.config.metrics_bind {
         let listener = TcpListener::bind(bind).await?;
         let app = http::metrics(cloud.clone());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-    }
-    if let Some(bind) = cloud.config.admin_bind {
-        let listener = TcpListener::bind(bind).await?;
-        let app = http::admin(cloud.clone()).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
     }
     if cloud.config.backup_to.is_none()
