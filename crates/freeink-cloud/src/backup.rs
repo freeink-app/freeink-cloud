@@ -6,11 +6,12 @@
 use crate::config::{Config, Retention};
 use crate::db::{self, Db};
 use crate::objects::{Store, name};
+use crate::repair::{each, side_by_side};
 use crate::upkeep::{ALL, count_bytes, forget_revisions, old_revisions};
 use crate::{DAY, Fault, now};
 use freeink_sync::wire::{Digest, Hash, MAX_OBJECT};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
@@ -200,7 +201,7 @@ fn copy_objects(
 ) -> Result<(u64, u64), Fault> {
     let objects = Store::open(&config.objects)?;
     let (mut new, mut bad) = (0, 0);
-    let skipped = format!("skipped for {to}: ");
+    let skipped = skipped(to);
     let mut stmt = conn.prepare(
         "SELECT account, hash, name FROM objects
          LEFT JOIN done ON name = ?2 || account || ' ' || lower(hex(hash))
@@ -236,6 +237,54 @@ fn copy_objects(
         }
     }
     Ok((new, bad))
+}
+
+/// Looks whether the place still has what was copied there. What somebody deleted, or a disk lost,
+/// goes there again with the next backup. Returns how much that is. It asks for names only: `check`
+/// with a place reads the content.
+pub fn find_gone(db: &Db, to: &str) -> Result<usize, Fault> {
+    let place = Store::open_backup(to)?;
+    // Without copies the next backup writes everything anyway.
+    let Some((newest, _)) = copies(&place)?.pop() else {
+        return Ok(0);
+    };
+    let accounts: Vec<i64> = db.read(|tx| {
+        let mut stmt = tx.prepare("SELECT id FROM accounts")?;
+        let ids = stmt.query_map([], |r| r.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    })?;
+    let mut gone = 0;
+    for account in accounts {
+        let mut there = HashSet::new();
+        place.list(&format!("objects/{account}"), &mut |name, _| {
+            there.extend(name.rsplit('/').next().and_then(|n| n.parse::<Hash>().ok()));
+            Ok(())
+        })?;
+        gone += db.write(|tx| {
+            let mut stmt =
+                tx.prepare("SELECT hash FROM objects WHERE account = ?1 AND added < ?2")?;
+            // What is newer may not have been copied yet.
+            let all = stmt.query_map([account, newest - OVERLAP], |r| Ok(Hash(r.get(0)?)))?;
+            let mut again = tx.prepare(
+                "INSERT INTO done VALUES (?1 || ?2 || ' ' || lower(hex(?3)), 0)
+                 ON CONFLICT DO NOTHING",
+            )?;
+            let mut gone = 0;
+            for hash in all {
+                let hash = hash?;
+                if !there.contains(&hash) {
+                    gone += again.execute(params![skipped(to), account, hash.0])?;
+                }
+            }
+            Ok(gone)
+        })?;
+    }
+    Ok(gone)
+}
+
+/// How objects are remembered that the next backup has to copy, whenever they were added.
+fn skipped(to: &str) -> String {
+    format!("skipped for {to}: ")
 }
 
 /// Says so if notes are in danger: there was no complete backup for too long, or something is lost.
@@ -314,32 +363,27 @@ pub fn restore(config: &Config, from: &str, copy: Option<&str>) -> Result<u64, F
     save(database, &unfinished)?;
 
     let conn = Connection::open(&unfinished)?;
-    let answer: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    if answer != "ok" {
-        return Err(Fault::Broken(
-            "this copy is damaged. Try an older one".into(),
-        ));
-    }
-    let file = config.data.join("restoring-object.tmp");
+    let damaged = |_| Fault::Broken("this copy is damaged. Try an older one".into());
+    db::demand_whole(&conn).map_err(damaged)?;
+    let bring = |(account, hash): &(i64, Hash)| -> Result<bool, Fault> {
+        let to = name(*account, hash);
+        if find(&objects, &to, hash)?.is_some() {
+            return Ok(true);
+        }
+        let Some(object) = find(&place, &in_backup(*account, hash), hash)? else {
+            return Ok(false);
+        };
+        let file = config.new_file()?;
+        save(&object[..], &file)?;
+        objects.put(&to, &file, true)?;
+        let _ = fs::remove_file(file); // it was moved if that was possible
+        Ok(true)
+    };
     let mut missing = Vec::new();
-    let mut stmt = conn.prepare("SELECT account, hash FROM objects")?;
-    let all = stmt.query_map([], |r| Ok((r.get(0)?, Hash(r.get(1)?))))?;
-    for row in all {
-        let (account, hash): (i64, Hash) = row?;
-        let to = name(account, &hash);
-        if find(&objects, &to, &hash)?.is_some() {
-            continue;
-        }
-        match find(&place, &in_backup(account, &hash), &hash)? {
-            Some(object) => {
-                save(&object[..], &file)?;
-                objects.put(&to, &file, true)?;
-            }
-            None => missing.push((account, hash)),
-        }
-    }
-    drop(stmt);
-    let _ = fs::remove_file(&file);
+    each(&conn, |some| {
+        missing.extend(side_by_side(some, bring)?);
+        Ok(())
+    })?;
     forget(&conn, &missing)?;
     drop(conn);
     File::options().write(true).open(&unfinished)?.sync_all()?;

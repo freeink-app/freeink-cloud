@@ -45,7 +45,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             era, seq: mut seen, ..
         } = self.library.position()?;
         for _ in 0..TRIES {
-            let record = self.library.record(note)?;
+            let mut record = self.library.record(note)?;
             if record.stuck.is_some() {
                 return Ok(true);
             }
@@ -64,6 +64,9 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 self.apply(note, version, change)?;
                 return Ok(true);
             }
+            record
+                .copies
+                .drain(..sending.iter().filter(|s| s.copy).count());
             let parts = sending.iter().filter(|s| !s.copy).map(|s| s.part);
             let change = Change {
                 unmark: parts.collect(),
@@ -73,7 +76,6 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                         seen,
                         parts: sending,
                     }),
-                    copies: Vec::new(),
                     ..record
                 }),
                 modified: local.as_ref().map_or(0, |l| l.modified),
@@ -109,7 +111,8 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         };
         let known = |part: &Uuid| record.known.get(part).is_some_and(|k| !k.deleted);
         let modified = local.map_or(0, |l| l.modified);
-        let copies = record.copies.iter().cloned();
+        // One place stays free: all else goes on only while there is room.
+        let copies = record.copies.iter().take(MAX_PARTS - 1).cloned();
         let mut all: Vec<_> = copies
             .map(|(p, doc)| send(p, Some(doc), modified, true))
             .collect();

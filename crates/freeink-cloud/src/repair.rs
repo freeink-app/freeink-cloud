@@ -8,16 +8,23 @@ use crate::objects::{Store, name};
 use freeink_sync::wire::Hash;
 use rusqlite::{Connection, params};
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 type Object = (i64, Hash);
+
+/// So many objects of a backup are on their way at once. Far away, each takes a tenth of a second.
+const AT_ONCE: usize = 8;
 
 /// The server looks at one of seven parts each day.
 fn part_of(hash: &Hash) -> i64 {
     i64::from(hash.0[0]) % 7
 }
 
-/// Calls `with` for every object in a database. It reads some at a time, so the server can go on.
-fn each(conn: &Connection, mut with: impl FnMut(Object) -> Result<(), Fault>) -> Result<(), Fault> {
+/// Calls `with` for all objects in a database, some at a time, so the server can go on.
+pub(crate) fn each(
+    conn: &Connection,
+    mut with: impl FnMut(&[Object]) -> Result<(), Fault>,
+) -> Result<(), Fault> {
     let mut last = (0, Hash([0; 32]));
     loop {
         let sql = "SELECT account, hash FROM objects WHERE (account, hash) > (?1, ?2)
@@ -31,8 +38,31 @@ fn each(conn: &Connection, mut with: impl FnMut(Object) -> Result<(), Fault>) ->
             return Ok(());
         };
         last = *end;
-        some.into_iter().try_for_each(&mut with)?;
+        with(&some)?;
     }
+}
+
+/// Several of these objects at once. Returns those for which `work` says `false`.
+pub(crate) fn side_by_side(
+    some: &[Object],
+    work: impl Fn(&Object) -> Result<bool, Fault> + Sync,
+) -> Result<Vec<Object>, Fault> {
+    let next = AtomicUsize::new(0);
+    let go_on = || {
+        let mut bad = Vec::new();
+        while let Some(object) = some.get(next.fetch_add(1, Relaxed)) {
+            // After an error the others end, too.
+            if !work(object).inspect_err(|_| next.store(some.len(), Relaxed))? {
+                bad.push(*object);
+            }
+        }
+        Ok(bad)
+    };
+    std::thread::scope(|scope| {
+        let all: Vec<_> = (0..AT_ONCE).map(|_| scope.spawn(go_on)).collect();
+        let done = all.into_iter().map(|t| t.join().expect("no panic"));
+        Ok(done.collect::<Result<Vec<_>, Fault>>()?.concat())
+    })
 }
 
 /// Looks at every object, or at one of seven parts of them. What is missing or damaged comes back
@@ -41,10 +71,7 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
     let db = Db::open(&config.data)?;
     let conn = db::open_to_read(&config.data.join(db::FILE))?;
     if part.is_none() {
-        let answer: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-        if answer != "ok" {
-            return Err(Fault::Broken(format!("the database is damaged: {answer}")));
-        }
+        db::demand_whole(&conn)?;
     }
     let objects = Store::open(&config.objects)?;
     let file = config.new_file()?;
@@ -57,7 +84,7 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
     };
     let mut lost: Vec<Object> = Vec::new();
     let mut unavailable = None;
-    each(&conn, |(account, hash)| {
+    let mut look = |&(account, hash): &Object| {
         let name = name(account, &hash);
         if part.is_some_and(|part| part_of(&hash) != part) {
             return Ok(());
@@ -91,7 +118,8 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
             }
         }
         Ok(())
-    })?;
+    };
+    each(&conn, |some| some.iter().try_for_each(&mut look))?;
     for n in part.map_or(0..7, |part| part..part + 1) {
         let is_bad = lost.iter().any(|(_, hash)| part_of(hash) == n);
         db.set_done(&format!("{DAMAGED}{n}"), i64::from(is_bad))?;
@@ -112,7 +140,7 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
     Ok(lost)
 }
 
-/// Looks whether the newest copy in a backup has everything. Returns how many objects it lacks.
+/// Reads the newest copy in a backup and all its objects. Returns how many it lacks.
 pub fn check_backup(config: &Config, place: &str) -> Result<u64, Fault> {
     let place = Store::open_backup(place)?;
     let copies = copies(&place)?;
@@ -121,10 +149,14 @@ pub fn check_backup(config: &Config, place: &str) -> Result<u64, Fault> {
     let file = config.new_file()?;
     let look = || {
         save(place.get(copy)?.ok_or_else(missing)?, &file)?;
+        let conn = db::open_to_read(&file)?;
+        db::demand_whole(&conn)?;
         let mut bad = 0;
-        each(&db::open_to_read(&file)?, |(account, hash)| {
-            let object = find(&place, &in_backup(account, &hash), &hash)?;
-            bad += u64::from(object.is_none());
+        each(&conn, |some| {
+            let is_there = |(account, hash): &Object| {
+                Ok(find(&place, &in_backup(*account, hash), hash)?.is_some())
+            };
+            bad += side_by_side(some, is_there)?.len() as u64;
             Ok(())
         })?;
         Ok(bad)

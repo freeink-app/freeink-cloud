@@ -46,6 +46,16 @@ impl Cloud {
                 tracing::error!(bad = done.bad, why, "the backup is not complete");
             }
             Ok(())
+        })?;
+        self.when_due("look at the backup", DAY, now, || {
+            let gone = backup::find_gone(&self.db, place)?;
+            if gone > 0 {
+                tracing::warn!(
+                    gone,
+                    "objects are gone from the backup. The next one has them again"
+                );
+            }
+            Ok(())
         })
     }
 

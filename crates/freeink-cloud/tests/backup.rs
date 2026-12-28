@@ -295,6 +295,33 @@ fn a_damaged_object_does_not_stop_a_backup() {
     assert!(has("damaged") && has("missing"));
     assert_eq!(repair::check(&config, None).unwrap(), []); // or the server itself within a week
     assert_eq!(health(), 200);
+
+    // Somebody deletes one in the backup. The server looks once a day, and the next
+    // backup has it again.
+    std::fs::remove_file(to.join("objects").join(place("good"))).unwrap();
+    let sql = "UPDATE revisions SET at = at - ?1";
+    let old = |tx: &rusqlite::Transaction| Ok(tx.execute(sql, [9 * DAY])?);
+    server.cloud.db.write(old).unwrap();
+    for day in 1..=2 {
+        assert!(!has("good"));
+        server.cloud.take_care(now() + day * (DAY + 1)).unwrap();
+    }
+    assert!(has("good"));
+
+    // The objects are all there, but a page of the database is not as it was.
+    let place = to.to_string_lossy();
+    assert_eq!(repair::check_backup(&config, &place).unwrap(), 0);
+    let newest = std::fs::read_dir(to.join("db")).unwrap();
+    let newest = newest.map(|copy| copy.unwrap().path()).max().unwrap();
+    let copy = rusqlite::Connection::open(&newest).unwrap();
+    let sql = "SELECT (rootpage - 1) * (SELECT page_size FROM pragma_page_size)
+         FROM sqlite_schema WHERE name = 'history'";
+    let page: usize = copy.query_row(sql, [], |r| r.get(0)).unwrap();
+    drop(copy);
+    let mut bytes = std::fs::read(&newest).unwrap();
+    bytes[page..page + 100].fill(b'?');
+    std::fs::write(&newest, bytes).unwrap();
+    assert!(repair::check_backup(&config, &place).is_err());
 }
 
 #[test]
