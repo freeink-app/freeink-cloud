@@ -78,7 +78,7 @@ impl FromRequestParts<Arc<Cloud>> for Admin {
             return Ok(Self);
         }
         Stranger::from_request_parts(parts, cloud).await?; // who may guess only now and then
-        Err(Fault::Say(Problem::SignIn, "This password is wrong"))
+        Err(Fault::Say(Problem::SignIn, "Incorrect password"))
     }
 }
 
@@ -111,11 +111,13 @@ async fn state(State(cloud): App, _: Admin) -> Answer {
         let room = c.db.read(|tx| c.room(tx))?;
         let mut problems = Vec::new();
         if c.has_less_than(RESERVE) {
-            problems.push("The disk is full. The server takes no more uploads".into());
+            problems.push("Disk is almost full. New uploads are paused".into());
         }
         problems.extend(backup::is_late(&c.config, &c.db)?);
         if room.as_ref().is_some_and(|room| room.promised > room.there) {
-            problems.push("The accounts could fill the disk. Lower FREEINK_QUOTA_MB".into());
+            problems.push(
+                "Allocated quotas exceed available disk space. Lower FREEINK_QUOTA_MB".into(),
+            );
         }
         Ok(Now {
             version: env!("CARGO_PKG_VERSION"),

@@ -1,30 +1,64 @@
+[Tiếng Việt](README.vi.md)
+
 # FreeInk Cloud
 
-The optional cloud for [FreeInk](https://github.com/freeink-app/freeink), the free app for handwriting and notes. It keeps your notebooks on all your devices and remembers older versions.
+The optional cloud backend for [FreeInk](https://github.com/freeink-app/freeink), a free app for handwriting and notes. It keeps your notebooks up to date across devices and stores older versions.
 
-- **Optional.** FreeInk works completely without it, and without a connection.
-- **Private.** Notes are encrypted on your device. The server cannot read them, and neither can the people who run it.
-- **Nothing gets lost.** Two devices may write on the same page, also offline. Both changes stay. What cannot be merged goes to the history on the server, and you are told. Older versions and deleted notes can be brought back.
-- **Yours.** Host it yourself with one command and the same code. No other company is needed.
+- **Optional.** FreeInk works completely without it, including offline.
+- **Private.** Notes are encrypted on your device. Neither the server nor its operator can read them.
+- **Safe against data loss.** If two devices edit the same page (even offline), both changes are kept. Anything that cannot be merged automatically is saved to version history on the server, and you get notified. Older versions and deleted notes can be restored.
+- **Self-hostable.** Run your own instance with one command using the exact same code. No third-party service is required.
 
-**Status: new.** FreeInk 1.17 and later can use it: **••• → FreeInk Cloud…**. The server of FreeInk takes people by invitation, and you can ask for one in that window. Or use your own server, or that of somebody you know. The [user guide](https://freeink.huythedev.com/guide.html#cloud) has the part of the app. Keep the automatic backup of FreeInk on, and do not trust any cloud with your only copy.
+**Status: new.** Supported in FreeInk 1.17 and later via **••• → FreeInk Cloud…**. The official FreeInk server is invite-only, and you can request an invitation right inside that window. You can also connect to your own server or one hosted by someone you trust. See the [user guide](https://freeink.huythedev.com/guide.html#cloud) for how to set it up in the app. Keep FreeInk's automatic local backup enabled, and do not rely on any cloud as your only copy.
 
-## Try it
+## Quick start
 
 ```sh
 docker compose up -d
 docker compose exec server freeink-cloud invite
 ```
 
-or `cargo run --release -- serve`. [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) has the rest: a domain, backups, restoring and upgrades.
+To run from source instead: `cargo run --release -- serve`.
 
-## Documents
+For setting up a domain, HTTPS, backups, restores, and upgrades, see [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
-- [docs/DESIGN.md](docs/DESIGN.md): what is built and why, and what comes next
-- [docs/PROTOCOL.md](docs/PROTOCOL.md): for everybody who writes a client
-- [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md): for administrators
-- [AGENTS.md](AGENTS.md): rules for contributors
+## Common commands
+
+With Docker, prefix `freeink-cloud` commands with `docker compose exec server`.
+
+```sh
+# Start, stop, and logs
+docker compose up -d                    # Local only (http://127.0.0.1:8080)
+docker compose --profile tls up -d      # With automatic HTTPS via Caddy
+docker compose --profile tls down       # Stop the server
+docker compose logs -f server           # Follow server logs
+
+# Invitations and accounts
+freeink-cloud invite                    # Create an invite code (valid for 30 days)
+freeink-cloud invites                   # List open invitations
+freeink-cloud uninvite <code>           # Revoke an invitation
+freeink-cloud accounts                  # List accounts and disk usage
+freeink-cloud quota <user> <MB>         # Set storage quota for an account
+freeink-cloud delete <user>             # Delete an account and its server-side notes
+
+# Admin web page (/admin)
+freeink-cloud admin                     # Enable /admin and print a new password
+freeink-cloud admin off                 # Disable /admin
+
+# Backups and maintenance
+freeink-cloud backup                    # Run a backup (uses FREEINK_BACKUP_TO)
+freeink-cloud restore <path-or-s3>      # Restore a backup into an empty data folder
+freeink-cloud check                     # Verify stored objects (repairs from backup if set)
+freeink-cloud health                    # Check whether the running server is ready
+```
+
+## Documentation
+
+- [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) ([Tiếng Việt](docs/SELF-HOSTING.vi.md)): deployment, backups, restoring, and upgrades
+- [docs/DESIGN.md](docs/DESIGN.md): architecture, design decisions, and known limits
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): protocol specification for client implementers
+- [AGENTS.md](AGENTS.md): contributor guidelines and rules
 
 ## License
 
-The server is [AGPL-3.0](LICENSE): whoever offers a changed version to others must publish its source. The client libraries `crates/freeink-sync` and `crates/freeink-library` are [MIT](crates/freeink-sync/LICENSE), so every app can use them.
+The server is licensed under [AGPL-3.0](LICENSE): if you offer a modified version to others, you must publish its source code. The client libraries `crates/freeink-sync` and `crates/freeink-library` are licensed under [MIT](crates/freeink-sync/LICENSE) so any app can reuse them.

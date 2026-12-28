@@ -8,24 +8,25 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-const HELP: &str = "The FreeInk Cloud server. Settings come from the environment, see .env.example.
+const HELP: &str =
+    "FreeInk Cloud server. Settings are read from environment variables (see .env.example).
 
-  freeink-cloud serve                   Run the server
-  freeink-cloud invite                  Print an invitation for a new account, good for 30 days
-  freeink-cloud invites                 List the open ones
-  freeink-cloud uninvite <invitation>   Take one back
-  freeink-cloud accounts                List the accounts and their space
-  freeink-cloud quota <user> <MB>       Give an account more or less space
-  freeink-cloud delete <user>           Delete an account and its notes
-  freeink-cloud admin                   Turn on the page /admin, and print a new password for it
-  freeink-cloud admin off               Turn that page off
+  freeink-cloud serve                   Start the server
+  freeink-cloud invite                  Create a new invite code (valid for 30 days)
+  freeink-cloud invites                 List open invitations
+  freeink-cloud uninvite <invitation>   Revoke an invitation
+  freeink-cloud accounts                List accounts and disk usage
+  freeink-cloud quota <user> <MB>       Set storage quota for an account
+  freeink-cloud delete <user>           Delete an account and its server-side notes
+  freeink-cloud admin                   Enable /admin and print a new password
+  freeink-cloud admin off               Disable /admin
   freeink-cloud backup [place]          Back up to a folder or s3://bucket/folder
-  freeink-cloud restore <place> [copy]  Bring back a backup into an empty data folder
-  freeink-cloud check                   Look at every object, and fetch bad ones from the backup
-  freeink-cloud check <place>           Look whether a backup has everything
-  freeink-cloud repair                  After a loss that `check` could not mend, or when the data
-                                        folder is an old copy: let the devices send what is missing
-  freeink-cloud health                  Ask the running server whether it is well";
+  freeink-cloud restore <place> [copy]  Restore a backup into an empty data folder
+  freeink-cloud check                   Verify stored objects (repairs from backup if set)
+  freeink-cloud check <place>           Verify that a backup is complete
+  freeink-cloud repair                  After unrecoverable loss or restoring an old disk
+                                        snapshot: prompt devices to re-upload missing data
+  freeink-cloud health                  Check whether the running server is ready";
 
 fn main() -> ExitCode {
     let filter = EnvFilter::try_from_env("FREEINK_LOG").unwrap_or_else(|_| "info".into());

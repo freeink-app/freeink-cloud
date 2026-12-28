@@ -1,6 +1,6 @@
 # Rules for AI agents and contributors
 
-Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is built and why. [docs/PROTOCOL.md](docs/PROTOCOL.md) is the contract with every client, [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) the one with every administrator. Update these documents with the code, instead of adding new ones.
+Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is built and why. [docs/PROTOCOL.md](docs/PROTOCOL.md) is the contract with every client, [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) the one with every administrator. Update these documents with the code, instead of adding new ones. The README and SELF-HOSTING.md have a Vietnamese translation (`.vi.md`): change both.
 
 ## What must stay true
 
