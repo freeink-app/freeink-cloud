@@ -319,6 +319,26 @@ fn a_note_has_a_page_after_both_sides_deleted_some() {
     }
 }
 
+/// More than one push may have.
+#[test]
+fn a_conflict_on_every_page_of_a_long_note_gets_into_the_history() {
+    let folder = Folder::new();
+    let server = Server::new(&folder);
+    let mut both = [true, false].map(|n| Computer::new(&server, n));
+    let all = |text| (100..1300).map(|id| (id, text)).collect::<Vec<_>>();
+    both[0].write(&all("ruled"));
+    both.iter_mut().for_each(Computer::sync);
+    both[0].write(&all("blank"));
+    both[1].write(&all("grid"));
+    both.iter_mut().for_each(Computer::sync);
+    assert!(!both[1].library.0.borrow().has_work());
+    let lost = (100..1300).filter(|id| {
+        let page = both[1].api.history(NOTE, Uuid::from_u128(*id)).unwrap();
+        page.iter().any(|revision| revision.copy)
+    });
+    assert_eq!(lost.count(), 1200);
+}
+
 #[test]
 fn only_what_changed_in_a_large_word_file_is_sent() {
     let folder = Folder::new();

@@ -170,10 +170,11 @@ freeink-cloud backup s3://bucket/freeink
 
 - Let only a private network reach it, such as Tailscale or WireGuard. If the server is gone, its new computer has to join that network before it can restore.
 - **The first key of such a program can delete everything**, and whoever breaks into the server has the key. So keep copies where that key does not reach: snapshots of the virtual computer, or a daily copy into a folder that the program does not see. Look now and then whether they are made.
+- Start versitygw with `--keep-alive`. Without it, every object needs a new connection, which takes twice as long over a network.
 - versitygw keeps plain files. So the computer at home can restore without the server and without a key: mount the folder that has `db` and `objects` with `-v <folder>:/backup:ro`, and `restore /backup`.
 - When that computer is off, the server goes on and says so in its log every hour. `/health/backup` answers with 503 after two days. When it is back, the next backup needs no help.
 
-The server looks at every object in its data folder once a week, and fetches one that is missing or damaged from the backup. `freeink-cloud check` does the same at once. `freeink-cloud check <place>` reads a whole backup and tells what it lacks. Still, try to restore one now and then: a backup that was never tried is none.
+The server looks at every object in its data folder once a week, and fetches one that is missing or damaged from the backup. `freeink-cloud check` does the same at once. Once a day it looks whether an object is gone from the backup, and copies that again. `freeink-cloud check <place>` reads a whole backup, also its database, and tells what it lacks. Still, try to restore one now and then: a backup that was never tried is none.
 
 ## Restore
 

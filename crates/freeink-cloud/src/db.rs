@@ -201,6 +201,15 @@ pub fn open_to_read(path: &Path) -> Result<Connection, Fault> {
     Ok(conn)
 }
 
+/// Reads all of it. The objects are not in it, and are looked at one by one.
+pub fn demand_whole(conn: &Connection) -> Result<(), Fault> {
+    let answer: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if answer != "ok" {
+        return Err(Fault::Broken(format!("the database is damaged: {answer}")));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

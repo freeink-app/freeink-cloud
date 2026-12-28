@@ -182,6 +182,9 @@ Backups do not depend on sync:
 - Targets for the official service: lose at most 1 h of server data, be back within 2 h.
 - After a restore, the era differs, and clients send again what the server lacks. So a server must be set back with `restore`, or with `repair` if there is only an old copy of its disk.
 - The server reads each of its objects once a week and mends it from the backup. In S3, the company does that.
+- Once a day it compares the names of the objects in the backup with its own, some requests for each account. What somebody deleted there goes into the next backup again. The content there is read by `check` with a place only: over a network that costs as much as a restore.
+- `check` with a place and `restore` have eight objects on their way at once. Measured with 400 objects over a line of 44 ms, that of our own server to its backup: 46 s one after the other, 6 s now.
+- A known limit: a restored server and the one that it came from have the same identity, so both can write into one backup, and the newest copy may be of either. The guide says never to run both.
 
 ## 9. Technology
 
