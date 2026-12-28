@@ -143,6 +143,7 @@ The server still sees: user name, IP address, device names, number and size of n
 - Every query is keyed by the account of the session. Ids from a client never prove ownership. One test per endpoint tries another user's data and must get 404.
 - The server checks size and hash while streaming to disk. Pushes, pages and parts have hard limits.
 - Abuse: limits per IP and account in memory, quotas, and registration that is `invite` (default), `open` or `closed`. The server cannot scan content, so complaints are handled per account.
+- **The admin page** has an address of its own, which is off by default and must not be public. Its password is 256 random bits, of which the server has the hash, and it is in a header of every request: no other page can make a browser send that. The page loads nothing from elsewhere, and text from the server never becomes HTML in it. It can do what the commands can do, and nothing more. The log says what was done, without names.
 
 ## 7. Accounts
 
@@ -440,3 +441,4 @@ The sections above are up to date. These are the places where they differ from w
 - Section 12: images are published. The plan had only a `Dockerfile` that everybody builds.
 - Section 14 had the next steps of 2026-12-26. They are done, and it lists the known limits now.
 - Section 8: a backup takes fewer versions than the server has, and a server never writes over the backup of another one.
+- Section 6: there is an admin page. The plan had only commands.

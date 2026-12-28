@@ -123,6 +123,32 @@ The server does not know whom an invitation is for. If you want to take back one
 
 An account that is full keeps working on its devices, but new changes stay there. Space becomes free when old versions and deleted notes expire. A client can also delete them for good at once, but FreeInk has no button for that. Word notes need the most, because a new version sends all of the text again. Pictures are sent once, except in files of up to 1 MB, which are sent as a whole. So versions that need much space stay for a shorter time. Everything counts what it takes on the disk: at least 4 KB for each object, and 160 bytes for each row in the database.
 
+### The admin page
+
+It shows the same in a browser: whether the server is well, the last backup, the accounts and their space, the invitations and the requests. There you can invite somebody, change the space of an account and delete one. It shows no notes, because the server cannot read them.
+
+It is off until you give it an address of its own. With Docker, put this into a file `compose.override.yaml` beside `compose.yaml`:
+
+```yaml
+services:
+  server:
+    environment:
+      FREEINK_ADMIN_BIND: 0.0.0.0:8081 # inside of the container
+    ports:
+      - 127.0.0.1:8081:8081
+```
+
+Then:
+
+```sh
+docker compose up -d
+docker compose exec server freeink-cloud admin   # prints the password, only this once
+```
+
+The page is now at `http://127.0.0.1:8081` of the server, and nobody else reaches it. From your own computer, open a tunnel with `ssh -L 8081:127.0.0.1:8081 <server>` and go to `http://127.0.0.1:8081` there. **Never make this address public**, also not through a proxy or a tunnel with a public name: whoever has the password can delete every account.
+
+If you lose the password, or somebody else has seen it, run `freeink-cloud admin` again. The one before stops working at once. The password is not in backups, so a restored server needs a new one.
+
 ## Settings
 
 All settings are environment variables. [.env.example](../.env.example) lists them.
@@ -144,6 +170,7 @@ All settings are environment variables. [.env.example](../.env.example) lists th
 | `FREEINK_BACKUP_KEEP_DAYS` | 35 | How long copies and their objects stay, at least two days |
 | `FREEINK_OBJECTS` | in the data folder | `s3://bucket/folder`, or another folder |
 | `FREEINK_METRICS_BIND` | off | Address for Prometheus, such as `127.0.0.1:9090` |
+| `FREEINK_ADMIN_BIND` | off | Address of the [admin page](#the-admin-page), such as `127.0.0.1:8081` |
 | `FREEINK_LOG` | `info` | `error`, `warn`, `info` or `debug` |
 
 Places in S3 need `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION` for some companies. With `BACKUP_` in front they are for the backup only.

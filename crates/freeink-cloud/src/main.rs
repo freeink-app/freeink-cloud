@@ -1,7 +1,5 @@
-use freeink_cloud::accounts::remove_account;
 use freeink_cloud::config::Config;
 use freeink_cloud::{Cloud, DAY, Fault, backup, http, now, repair};
-use rusqlite::OptionalExtension;
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -19,6 +17,7 @@ const HELP: &str = "The FreeInk Cloud server. Settings come from the environment
   freeink-cloud accounts                List the accounts and their space
   freeink-cloud quota <user> <MB>       Give an account more or less space
   freeink-cloud delete <user>           Delete an account and its notes
+  freeink-cloud admin                   Print a new password for the admin page
   freeink-cloud backup [place]          Back up to a folder or s3://bucket/folder
   freeink-cloud restore <place> [copy]  Bring back a backup into an empty data folder
   freeink-cloud check                   Look at every object, and fetch bad ones from the backup
@@ -70,20 +69,20 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             let mb = mb.parse::<u32>().ok();
             let mb = mb.ok_or(Fault::Broken("the space is a number of MB".into()))?;
             let bytes = u64::from(mb) * 1024 * 1024;
-            let found = Cloud::open_beside(config)?.set_quota(&user.to_ascii_lowercase(), bytes)?;
+            let found = Cloud::open_beside(config)?.set_quota(user, bytes)?;
             found_it(found, "user")
         }
         ["delete", user] => {
             let cloud = Cloud::open_beside(config)?;
-            let found = cloud.db.write(|tx| {
-                let sql = "SELECT id FROM accounts WHERE user = ?1";
-                let id = tx
-                    .query_row(sql, [user.to_ascii_lowercase()], |r| r.get(0))
-                    .optional()?;
-                id.map(|id| remove_account(tx, id)).transpose()
-            })?;
-            found_it(found.is_some(), "user")?;
+            found_it(cloud.remove_user(user)?, "user")?;
             cloud.clear_deleted_accounts()
+        }
+        ["admin"] => {
+            if config.admin_bind.is_none() {
+                eprintln!("Set FREEINK_ADMIN_BIND, too. Without it there is no admin page.");
+            }
+            println!("{}", Cloud::open_beside(config)?.new_admin_password()?);
+            Ok(())
         }
         ["backup"] => match config.backup_to.clone() {
             Some(place) => back_up(&config, &place),
@@ -159,21 +158,12 @@ fn back_up(config: &Config, place: &str) -> Result<(), Fault> {
 }
 
 fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
-    cloud.db.read(|tx| {
-        let mut stmt = tx.prepare(
-            "SELECT user, bytes / 1048576, coalesce(quota, ?1) / 1048576,
-                (SELECT max(used) FROM sessions WHERE account = accounts.id)
-             FROM accounts ORDER BY user",
-        )?;
-        let mut rows = stmt.query([cloud.config.quota])?;
-        while let Some(r) = rows.next()? {
-            let days = r.get::<_, Option<i64>>(3)?.map(|used| (now() - used) / DAY);
-            let used = days.map_or("no device".into(), |d| format!("used {d} days ago"));
-            let (user, mb, quota): (String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
-            println!("{user}\t{mb} of {quota} MB\t{used}");
-        }
-        Ok(())
-    })?;
+    for row in cloud.accounts()? {
+        let days = row.used.map(|used| (now() - used) / DAY);
+        let used = days.map_or("no device".into(), |d| format!("used {d} days ago"));
+        let (user, mb, quota) = (row.user, row.bytes >> 20, row.quota >> 20);
+        println!("{user}\t{mb} of {quota} MB\t{used}");
+    }
     if let Some(room) = cloud.db.read(|tx| cloud.room(tx))? {
         let [promised, there] = [room.promised, room.there].map(|bytes| bytes >> 20);
         println!("Together, with open invitations: up to {promised} of {there} MB on the disk");
@@ -194,6 +184,11 @@ async fn serve(config: Config) -> Result<(), Fault> {
     if let Some(bind) = cloud.config.metrics_bind {
         let listener = TcpListener::bind(bind).await?;
         let app = http::metrics(cloud.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+    }
+    if let Some(bind) = cloud.config.admin_bind {
+        let listener = TcpListener::bind(bind).await?;
+        let app = http::admin(cloud.clone()).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
     }
     if cloud.config.backup_to.is_none()

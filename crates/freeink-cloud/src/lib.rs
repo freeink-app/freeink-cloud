@@ -62,6 +62,8 @@ impl From<std::io::Error> for Fault {
 /// Everything the server works with.
 pub struct Cloud {
     pub config: Config,
+    /// When this program began.
+    pub since: i64,
     pub db: Db,
     pub objects: Store,
     /// Held to write while objects are removed, and to read while one is added. So none goes that
@@ -105,6 +107,7 @@ impl Cloud {
             metrics: http::Metrics::default(),
             news: news::News::default(),
             recent: Mutex::default(),
+            since: now(),
             config,
         })
     }

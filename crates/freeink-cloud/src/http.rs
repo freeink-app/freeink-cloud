@@ -1,7 +1,9 @@
 //! The requests and their limits.
 
+mod admin;
 mod watch;
 
+pub use admin::admin;
 pub use watch::{Metrics, metrics};
 use watch::{has_backup, ready, write_down};
 
@@ -151,15 +153,16 @@ async fn answer_to<T: Serialize + Send + 'static>(
     Ok(json(&work_for(caller, cloud, what).await?))
 }
 
+fn token(parts: &Parts) -> Option<String> {
+    let token = parts.headers.get(header::AUTHORIZATION)?;
+    Some(token.to_str().ok()?.strip_prefix("Bearer ")?.into())
+}
+
 impl FromRequestParts<Arc<Cloud>> for Caller {
     type Rejection = Fault;
 
     async fn from_request_parts(parts: &mut Parts, cloud: &Arc<Cloud>) -> Result<Self, Fault> {
-        let token = parts.headers.get(header::AUTHORIZATION);
-        let token = token.and_then(|t| t.to_str().ok()?.strip_prefix("Bearer "));
-        let token = token
-            .ok_or(Fault::Say(Problem::SignIn, "Sign in first"))?
-            .to_string();
+        let token = token(parts).ok_or(Fault::Say(Problem::SignIn, "Sign in first"))?;
         let caller = work(cloud.clone(), move |c| c.caller(&token)).await;
         if caller.is_err() {
             cloud.limits.check(Who::Address(address(parts, cloud)))?; // somebody may be guessing

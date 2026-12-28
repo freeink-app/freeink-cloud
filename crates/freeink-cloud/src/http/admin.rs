@@ -1,0 +1,177 @@
+//! The page for the administrator, on an address of its own.
+//!
+//! Every request has the password in a header, which no other page can make a browser send. So
+//! there are no cookies and nothing to keep.
+
+use super::{Answer, App, FIRST_MESSAGE, Message, Stranger, answer, token, work};
+use crate::accounts::Row;
+use crate::{Cloud, Fault, RESERVE, backup};
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
+use axum::http::{HeaderMap, HeaderValue, header, request::Parts};
+use axum::middleware;
+use axum::response::Response;
+use axum::routing::{get, post};
+use freeink_sync::wire::{Problem, Registration};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// Nothing comes from elsewhere, and no other page may show this one.
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+    connect-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+pub fn admin(cloud: Arc<Cloud>) -> Router {
+    let file = |kind: &'static str, text: &'static str| {
+        get(async move || ([(header::CONTENT_TYPE, kind)], text))
+    };
+    let page = include_str!("admin/page.html");
+    let script = include_str!("admin/page.js");
+    let style = include_str!("admin/page.css");
+    Router::new()
+        .route("/", file("text/html; charset=utf-8", page))
+        .route("/page.js", file("text/javascript; charset=utf-8", script))
+        .route("/page.css", file("text/css; charset=utf-8", style))
+        .route("/state", get(state))
+        .route("/invite", post(invite))
+        .route("/uninvite", post(uninvite))
+        .route("/quota", post(quota))
+        .route("/delete", post(delete))
+        .layer(DefaultBodyLimit::max(FIRST_MESSAGE))
+        .layer(middleware::map_response(safe))
+        .with_state(cloud)
+}
+
+async fn safe(mut response: Response) -> Response {
+    let add = |headers: &mut HeaderMap, name, value| {
+        headers.insert(name, HeaderValue::from_static(value));
+    };
+    let headers = response.headers_mut();
+    add(headers, header::CONTENT_SECURITY_POLICY, POLICY);
+    add(headers, header::CACHE_CONTROL, "no-store");
+    add(headers, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    add(headers, header::REFERRER_POLICY, "no-referrer");
+    response
+}
+
+/// Somebody who knows the password.
+struct Admin;
+
+impl FromRequestParts<Arc<Cloud>> for Admin {
+    type Rejection = Fault;
+
+    async fn from_request_parts(parts: &mut Parts, cloud: &Arc<Cloud>) -> Result<Self, Fault> {
+        let password = token(parts).unwrap_or_default();
+        if work(cloud.clone(), move |c| c.is_admin(&password)).await? {
+            return Ok(Self);
+        }
+        Stranger::from_request_parts(parts, cloud).await?; // who may guess only now and then
+        Err(Fault::Say(Problem::SignIn, "This password is wrong"))
+    }
+}
+
+#[derive(Serialize)]
+struct Now {
+    version: &'static str,
+    registration: Registration,
+    now: i64,
+    since: i64,
+    /// What somebody has to do something about.
+    problems: Vec<String>,
+    backup_to: Option<String>,
+    /// The last one that lacks nothing.
+    backup_at: Option<i64>,
+    /// Devices that are connected.
+    waiting: usize,
+    /// Bytes that all accounts may take, and that the disk has for them.
+    room: Option<[u64; 2]>,
+    /// Of a new account.
+    quota: u64,
+    accounts: Vec<Row>,
+    /// Their names, and how many days they are good.
+    invites: Vec<(String, i64)>,
+    /// Route, status, how many, and seconds for all of them.
+    requests: Vec<(String, u16, u64, f64)>,
+}
+
+async fn state(State(cloud): App, _: Admin) -> Answer {
+    answer(cloud, |c| {
+        let room = c.db.read(|tx| c.room(tx))?;
+        let mut problems = Vec::new();
+        if c.has_less_than(RESERVE) {
+            problems.push("The disk is full. The server takes no more uploads".into());
+        }
+        problems.extend(backup::is_late(&c.config, &c.db)?);
+        if room.as_ref().is_some_and(|room| room.promised > room.there) {
+            problems.push("The accounts could fill the disk. Lower FREEINK_QUOTA_MB".into());
+        }
+        Ok(Now {
+            version: env!("CARGO_PKG_VERSION"),
+            registration: c.config.registration,
+            now: crate::now(),
+            since: c.since,
+            problems,
+            backup_to: c.config.backup_to.clone(),
+            backup_at: c.db.done_at(backup::COMPLETE)?,
+            waiting: c.news.count(),
+            room: room.map(|room| [room.promised, room.there]),
+            quota: c.config.quota,
+            accounts: c.accounts()?,
+            invites: c.invites()?,
+            requests: c.metrics.all(),
+        })
+    })
+    .await
+}
+
+/// Whoever is here may know why something is refused. Others learn only that it is.
+fn say<T>(done: Result<T, Fault>) -> Result<Result<T, String>, Fault> {
+    match done {
+        Err(Fault::Broken(why)) => Ok(Err(why)),
+        done => done.map(Ok),
+    }
+}
+
+/// Without this, one administrator could not tell what another one did.
+fn note(what: &str) {
+    tracing::info!(what, "the admin page");
+}
+
+async fn invite(State(cloud): App, _: Admin) -> Answer {
+    note("a new invitation");
+    answer(cloud, |c| say(c.new_invite())).await
+}
+
+#[derive(Deserialize)]
+struct Uninvite {
+    name: String,
+}
+
+async fn uninvite(State(cloud): App, _: Admin, Message(ask): Message<Uninvite>) -> Answer {
+    note("an invitation taken back");
+    answer(cloud, move |c| say(c.remove_invite(&ask.name))).await
+}
+
+#[derive(Deserialize)]
+struct Quota {
+    user: String,
+    mb: u32,
+}
+
+async fn quota(State(cloud): App, _: Admin, Message(ask): Message<Quota>) -> Answer {
+    note("the space of an account");
+    let bytes = u64::from(ask.mb) << 20;
+    answer(cloud, move |c| say(c.set_quota(&ask.user, bytes))).await
+}
+
+#[derive(Deserialize)]
+struct Delete {
+    user: String,
+}
+
+async fn delete(State(cloud): App, _: Admin, Message(ask): Message<Delete>) -> Answer {
+    note("an account deleted");
+    let done = answer(cloud.clone(), move |c| say(c.remove_user(&ask.user))).await;
+    // If this fails or the server stops, the next `upkeep` does it.
+    tokio::task::spawn_blocking(move || cloud.clear_deleted_accounts());
+    done
+}
