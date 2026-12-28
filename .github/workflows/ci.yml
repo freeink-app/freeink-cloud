@@ -106,12 +106,13 @@ jobs:
         env:
           DOMAIN: localhost
         run: |
+          # Some computers of GitHub have a program of their own at 127.0.0.2:443.
+          echo 'services: {caddy: {ports: !override ["127.0.0.1:443:443"]}}' > compose.override.yaml
           docker compose --profile tls up -d --wait
           curl --fail --insecure --retry 9 --retry-all-errors --retry-delay 1 https://localhost/health/ready
           docker compose stop server
           test "$(curl --insecure --silent --output /dev/null --write-out '%{http_code}' https://localhost/v1/server)" = 502
           if docker compose logs caddy | grep remote_ip; then echo "Caddy writes down addresses"; exit 1; fi
-      # Now and then something else on this computer has port 443. The list tells what it is.
       - if: failure()
         run: docker compose logs; sudo ss -tulpn
       - if: startsWith(github.ref, 'refs/tags/v')
