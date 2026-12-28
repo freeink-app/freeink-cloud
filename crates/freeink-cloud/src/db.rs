@@ -1,7 +1,9 @@
 //! The database: everything but the encrypted objects.
 
 use crate::Fault;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -116,6 +118,12 @@ impl Db {
         let sql = "SELECT 1 FROM done WHERE name = ?1 AND at BETWEEN ?2 AND ?3";
         let ask = params![job, now - seconds, now];
         self.read(|tx| Ok(tx.prepare_cached(sql)?.exists(ask)?))
+    }
+
+    /// When it was done last.
+    pub fn done_at(&self, job: &str) -> Result<Option<i64>, Fault> {
+        let sql = "SELECT at FROM done WHERE name = ?1";
+        self.read(|tx| Ok(tx.query_row(sql, [job], |r| r.get(0)).optional()?))
     }
 
     pub fn set_done(&self, job: &str, at: i64) -> Result<(), Fault> {

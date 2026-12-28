@@ -65,7 +65,10 @@ impl Server {
     }
 
     pub fn of(cloud: Cloud) -> Self {
-        let cloud = Arc::new(cloud);
+        Self::over(Arc::new(cloud))
+    }
+
+    fn over(cloud: Arc<Cloud>) -> Self {
         Self {
             app: http::app(cloud.clone()),
             cloud,
@@ -76,6 +79,13 @@ impl Server {
                 .build()
                 .unwrap(),
         }
+    }
+
+    /// The same server as its administrator reaches it.
+    pub fn admin(&self) -> Self {
+        let mut admin = Self::over(self.cloud.clone());
+        admin.app = http::admin(self.cloud.clone());
+        admin
     }
 
     pub fn send(

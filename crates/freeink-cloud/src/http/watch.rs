@@ -45,6 +45,16 @@ pub(super) async fn has_backup(State(cloud): App, _: Stranger) -> Answer {
 #[derive(Default)]
 pub struct Metrics(Mutex<BTreeMap<(String, u16), (u64, f64)>>);
 
+impl Metrics {
+    /// Route, status, how many, and seconds for all of them.
+    pub(super) fn all(&self) -> Vec<(String, u16, u64, f64)> {
+        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = all.iter();
+        all.map(|((route, status), (n, s))| (route.clone(), *status, *n, *s))
+            .collect()
+    }
+}
+
 pub(super) async fn write_down(State(cloud): App, mut request: Request, next: Next) -> Response {
     let begin = Instant::now();
     // The route as it is in the code, without the ids of a note or an object. Everybody can make up
@@ -129,16 +139,13 @@ async fn show_metrics(State(cloud): App) -> Answer {
         let mut line = |name: &str, value: String| {
             let _ = writeln!(text, "freeink_{name} {value}");
         };
-        {
-            let requests = c.metrics.0.lock().unwrap_or_else(PoisonError::into_inner);
-            for ((route, status), (count, seconds)) in requests.iter() {
-                let labels = format!("{{route=\"{route}\",status=\"{status}\"}}");
-                line(&format!("requests_total{labels}"), count.to_string());
-                line(
-                    &format!("request_seconds_total{labels}"),
-                    seconds.to_string(),
-                );
-            }
+        for (route, status, count, seconds) in c.metrics.all() {
+            let labels = format!("{{route=\"{route}\",status=\"{status}\"}}");
+            line(&format!("requests_total{labels}"), count.to_string());
+            line(
+                &format!("request_seconds_total{labels}"),
+                seconds.to_string(),
+            );
         }
         let sql = "SELECT count(*), coalesce(sum(bytes), 0),
                 (SELECT page_count * page_size FROM pragma_page_count, pragma_page_size),

@@ -6,6 +6,7 @@ use freeink_sync::crypto::new_kdf;
 use freeink_sync::wire::*;
 use hmac::{Hmac, KeyInit, Mac};
 use rusqlite::{OptionalExtension, Transaction, params};
+use serde::Serialize;
 use sha2::Sha256;
 use std::sync::Arc;
 
@@ -82,6 +83,17 @@ fn begin_session(tx: &Transaction, account: i64, device: &str) -> Result<String,
     Ok(token)
 }
 
+/// An account as the administrator sees it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Row {
+    pub user: String,
+    pub bytes: u64,
+    pub quota: u64,
+    pub devices: u32,
+    /// When a device last asked, in steps of a day.
+    pub used: Option<i64>,
+}
+
 /// Bytes that the accounts may take together, with those that are still invited, and bytes that
 /// the disk has for them.
 pub struct Room {
@@ -90,6 +102,55 @@ pub struct Room {
 }
 
 impl Cloud {
+    /// Makes a new password for the admin page. The one before stops working.
+    pub fn new_admin_password(&self) -> Result<String, Fault> {
+        let password = secret()?;
+        self.db.write(|tx| {
+            let sql = "INSERT OR REPLACE INTO secrets VALUES ('admin', ?1)";
+            tx.execute(sql, [hashed(&password)])?;
+            Ok(password)
+        })
+    }
+
+    pub fn is_admin(&self, password: &str) -> Result<bool, Fault> {
+        let sql = "SELECT 1 FROM secrets WHERE name = 'admin' AND value = ?1";
+        let password = [hashed(password)];
+        self.db
+            .read(|tx| Ok(tx.prepare_cached(sql)?.exists(password)?))
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Row>, Fault> {
+        self.db.read(|tx| {
+            let mut all = tx.prepare(
+                "SELECT user, bytes, coalesce(quota, ?1), count(sessions.id), max(used)
+                 FROM accounts LEFT JOIN sessions ON account = accounts.id
+                 GROUP BY accounts.id ORDER BY user",
+            )?;
+            let all = all.query_map([self.config.quota], |r| {
+                Ok(Row {
+                    user: r.get(0)?,
+                    bytes: r.get(1)?,
+                    quota: r.get(2)?,
+                    devices: r.get(3)?,
+                    used: r.get(4)?,
+                })
+            })?;
+            Ok(all.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// Deletes an account and its notes. Its objects go with `clear_deleted_accounts`. Returns
+    /// whether there was one.
+    pub fn remove_user(&self, user: &str) -> Result<bool, Fault> {
+        self.db.write(|tx| {
+            let sql = "SELECT id FROM accounts WHERE user = ?1";
+            let id = tx.query_row(sql, [user.to_ascii_lowercase()], |r| r.get(0));
+            let id = id.optional()?;
+            id.map(|id| remove_account(tx, id)).transpose()?;
+            Ok(id.is_some())
+        })
+    }
+
     pub fn new_invite(&self) -> Result<String, Fault> {
         let code = secret()?[..24].to_string();
         self.db.write(|tx| {
@@ -122,6 +183,7 @@ impl Cloud {
 
     /// Returns whether there is such a user.
     pub fn set_quota(&self, user: &str, bytes: u64) -> Result<bool, Fault> {
+        let user = &user.to_ascii_lowercase();
         self.db.write(|tx| {
             let sql = "SELECT coalesce(quota, ?2) FROM accounts WHERE user = ?1";
             let before = tx.query_row(sql, params![user, self.config.quota], |r| r.get(0));

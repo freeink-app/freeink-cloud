@@ -10,7 +10,7 @@ use crate::repair::{each, side_by_side};
 use crate::upkeep::{ALL, count_bytes, forget_revisions, old_revisions};
 use crate::{DAY, Fault, now};
 use freeink_sync::wire::{Digest, Hash, MAX_OBJECT};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -84,18 +84,10 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
     let db = Db::open(&config.data)?;
     // When this server wrote there last, and up to when everything is gone that had to go.
     let [here, tidy] = ["last", "tidy"].map(|what| format!("{what} {to}"));
-    let at = |job: &str| {
-        let sql = "SELECT at FROM done WHERE name = ?1";
-        db.read(|tx| {
-            Ok(tx
-                .query_row(sql, [job], |r| r.get::<_, i64>(0))
-                .optional()?)
-        })
-    };
     let since = match before.last() {
         None => 0,
         Some((written, newest)) => {
-            let last = at(&here)?;
+            let last = db.done_at(&here)?;
             if last != Some(*written) {
                 demand_own(config, &db, &place, newest)?;
             }
@@ -113,6 +105,7 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
         // No one needs a way into an account from a backup but its user.
         conn.execute("DELETE FROM sessions", [])?;
         conn.execute("DELETE FROM invites", [])?;
+        conn.execute("DELETE FROM secrets WHERE name = 'admin'", [])?;
         conn.execute_batch("PRAGMA journal_mode = DELETE; VACUUM")?;
         drop(conn);
         let name = format!("db/{time}.db");
@@ -132,7 +125,7 @@ pub fn backup(config: &Config, to: &str) -> Result<Written, Fault> {
         }
     }
     // The key for the backup may not be allowed to delete, and that is good.
-    let tidied = at(&tidy)?.unwrap_or(0);
+    let tidied = db.done_at(&tidy)?.unwrap_or(0);
     let tidied = match remove_old(config, &place, before, time, tidied) {
         Ok(until) => until,
         Err(e) => {

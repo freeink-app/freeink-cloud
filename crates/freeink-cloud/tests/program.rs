@@ -21,6 +21,7 @@ use uuid::Uuid;
 struct Place {
     folder: Folder,
     port: u16,
+    admin: u16,
 }
 
 struct Running {
@@ -28,24 +29,28 @@ struct Running {
     log: Option<std::thread::JoinHandle<String>>,
 }
 
+fn free_port() -> u16 {
+    // Not one that the system gives to clients: those take it while the server is down.
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 10_000 + (std::process::id() % 20_000) as u16;
+    loop {
+        let port = first
+            .checked_add(NEXT.fetch_add(1, Ordering::SeqCst))
+            .expect("no free port");
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(_) => break port,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(e) => panic!("cannot bind the test server to localhost: {e}"),
+        }
+    }
+}
+
 impl Place {
     fn new() -> Self {
-        // Not one that the system gives to clients: those take it while the server is down.
-        static NEXT: AtomicU16 = AtomicU16::new(0);
-        let first = 10_000 + (std::process::id() % 20_000) as u16;
-        let port = loop {
-            let port = first
-                .checked_add(NEXT.fetch_add(1, Ordering::SeqCst))
-                .expect("no free port");
-            match TcpListener::bind(("127.0.0.1", port)) {
-                Ok(_) => break port,
-                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
-                Err(e) => panic!("cannot bind the test server to localhost: {e}"),
-            }
-        };
         let place = Self {
             folder: Folder::new(),
-            port,
+            port: free_port(),
+            admin: free_port(),
         };
         std::fs::create_dir_all(&place.folder.0).unwrap();
         place
@@ -57,6 +62,7 @@ impl Place {
         command.env("FREEINK_DATA", self.folder.0.join(data));
         command.env("FREEINK_QUOTA_MB", "100"); // the disk of a test may be small
         command.env("FREEINK_BIND", format!("127.0.0.1:{}", self.port));
+        command.env("FREEINK_ADMIN_BIND", format!("127.0.0.1:{}", self.admin));
         command
     }
 
@@ -92,6 +98,18 @@ impl Place {
             log
         }));
         Running { child, log }
+    }
+
+    /// Whether the page of the administrator opens with this password.
+    fn is_admin(&self, password: &str) -> bool {
+        let ask = Request {
+            method: "GET",
+            path: "/state".into(),
+            token: Some(password),
+            body: Vec::new(),
+        };
+        let mut admin = Connection(format!("http://127.0.0.1:{}", self.admin));
+        admin.send(ask).unwrap().0 == 200
     }
 
     fn api(&self) -> Api<Connection> {
@@ -203,6 +221,8 @@ fn a_server_is_killed_backed_up_and_restored() {
     );
     place.done("data", &["health"]);
     let invite = place.done("data", &["invite"]);
+    let admin = place.done("data", &["admin"]);
+    assert!(place.is_admin(&admin));
 
     let mut api = place.api();
     let (access, code) = api
@@ -241,7 +261,8 @@ fn a_server_is_killed_backed_up_and_restored() {
         .next();
     let object = object.unwrap().unwrap().file_name().into_string().unwrap();
     let key = access.key.to_text();
-    for secret in ["geheim 1", &access.token, &key, &code, "Physics", "squared"] {
+    let token = &access.token;
+    for secret in ["geheim 1", token, &key, &code, &admin, "Physics", "squared"] {
         assert!(!log.contains(secret), "{secret} is in the log");
         assert!(
             !contains(&place.folder.0, secret),
@@ -264,6 +285,7 @@ fn a_server_is_killed_backed_up_and_restored() {
     );
     assert_eq!(place.done("new", &["check"]), "Everything is there.");
     let _running = place.start("new");
+    assert!(!place.is_admin(&admin), "it is in the backup");
     assert!(matches!(
         sync(&mut library, &mut api, &access.key),
         Err(Error::Refused(..))

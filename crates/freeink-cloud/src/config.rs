@@ -11,6 +11,7 @@ pub struct Config {
     pub data: PathBuf,
     pub bind: SocketAddr,
     pub metrics_bind: Option<SocketAddr>,
+    pub admin_bind: Option<SocketAddr>,
     /// A folder, or `s3://bucket`.
     pub objects: String,
     pub registration: Registration,
@@ -79,6 +80,7 @@ impl Config {
         Ok(Self {
             bind: address("FREEINK_BIND")?.unwrap_or(([127, 0, 0, 1], 8080).into()),
             metrics_bind: address("FREEINK_METRICS_BIND")?,
+            admin_bind: address("FREEINK_ADMIN_BIND")?,
             objects: get("FREEINK_OBJECTS").unwrap_or(objects.to_string_lossy().into()),
             registration: match get("FREEINK_REGISTRATION").as_deref() {
                 None | Some("invite") => Registration::Invite,

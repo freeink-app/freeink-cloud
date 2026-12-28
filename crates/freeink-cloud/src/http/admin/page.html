@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>FreeInk Cloud</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="page.css">
+<script src="page.js" type="module"></script>
+
+<header>
+  <h1>FreeInk Cloud</h1>
+  <p id="version"></p>
+  <button id="sign-out" hidden>Sign out</button>
+</header>
+
+<form id="sign-in" hidden>
+  <input value="admin" autocomplete="username" hidden>
+  <label for="password">Password of this page</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <button class="main">Sign in</button>
+  <p class="wrong" role="alert"></p>
+  <p class="hint"><code>freeink-cloud admin</code> prints a new one.</p>
+</form>
+
+<main hidden>
+  <p id="lost" class="problem" role="alert" hidden></p>
+  <section aria-label="State">
+    <ul id="health" aria-live="polite"></ul>
+    <dl id="facts"></dl>
+  </section>
+
+  <section aria-labelledby="accounts-title">
+    <h2 id="accounts-title">Accounts</h2>
+    <div class="wide">
+      <table class="accounts">
+        <thead><tr><th>User<th>Space<th class="number">Devices<th>Last used<th><span class="unseen">Change</span></thead>
+        <tbody id="accounts"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="invites-title">
+    <h2 id="invites-title">Invitations</h2>
+    <p id="who"></p>
+    <button id="invite">New invitation</button>
+    <p id="code" role="status"></p>
+    <ul id="invites"></ul>
+  </section>
+
+  <section aria-labelledby="requests-title">
+    <h2 id="requests-title">Requests</h2>
+    <p id="since"></p>
+    <div class="wide">
+      <table>
+        <thead><tr><th>Request<th class="number">Count<th class="number">Refused<th class="number">Failed<th class="number">Mean time</thead>
+        <tbody id="requests"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<dialog aria-labelledby="ask-title">
+  <form id="ask">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <label for="ask-value"></label>
+    <input id="ask-value" required autocomplete="off" autocapitalize="none" spellcheck="false">
+    <p class="wrong" role="alert"></p>
+    <div class="row">
+      <button type="button" id="cancel">Cancel</button>
+      <button id="ok" class="main"></button>
+    </div>
+  </form>
+</dialog>
+</html>
