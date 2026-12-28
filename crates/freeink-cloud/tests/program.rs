@@ -217,6 +217,16 @@ fn a_server_is_killed_backed_up_and_restored() {
     let invite = place.done("data", &["invite"]);
     place.done("data", &["admin"]);
     place.done("data", &["admin", "off"]);
+    let script = format!("http://127.0.0.1:{}/admin/page.js", place.port);
+    let config = ureq::Agent::config_builder().http_status_as_error(false);
+    let off = ureq::Agent::new_with_config(config.build());
+    let off = off.get(script).call().unwrap();
+    assert_eq!(off.status(), 404);
+    assert_eq!(
+        off.headers()["cache-control"],
+        "no-store",
+        "a proxy keeps it"
+    );
     let admin = place.done("data", &["admin"]);
     assert!(place.is_admin(&admin));
 
