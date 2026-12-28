@@ -11,21 +11,24 @@
 <header>
   <h1>FreeInk Cloud</h1>
   <p id="version"></p>
-  <button id="sign-out" hidden>Sign out</button>
+  <div class="header-actions">
+    <button id="lang" type="button" aria-label="Switch language">Tiếng Việt</button>
+    <button id="sign-out" type="button" hidden>Sign out</button>
+  </div>
 </header>
 
 <form id="sign-in" hidden>
   <input value="admin" autocomplete="username" hidden>
-  <label for="password">Password of this page</label>
+  <label id="password-label" for="password">Admin password</label>
   <input id="password" type="password" autocomplete="current-password" required>
-  <button class="main">Sign in</button>
+  <button id="sign-in-btn" class="main">Sign in</button>
   <p class="wrong" role="alert"></p>
-  <p class="hint"><code>freeink-cloud admin</code> prints a new one.</p>
+  <p id="sign-in-hint" class="hint">Run <code>freeink-cloud admin</code> to generate a new password.</p>
 </form>
 
 <main hidden>
   <p id="lost" class="problem" role="alert" hidden></p>
-  <section aria-label="State">
+  <section id="state-section" aria-label="Server status">
     <ul id="health" aria-live="polite"></ul>
     <dl id="facts"></dl>
   </section>
@@ -34,7 +37,7 @@
     <h2 id="accounts-title">Accounts</h2>
     <div class="wide">
       <table class="accounts">
-        <thead><tr><th>User<th>Space<th class="number">Devices<th>Last used<th><span class="unseen">Change</span></thead>
+        <thead><tr><th id="th-user">User<th id="th-space">Quota<th id="th-devices" class="number">Devices<th id="th-last">Last active<th><span id="th-actions" class="unseen">Actions</span></thead>
         <tbody id="accounts"></tbody>
       </table>
     </div>
@@ -53,7 +56,7 @@
     <p id="since"></p>
     <div class="wide">
       <table>
-        <thead><tr><th>Request<th class="number">Count<th class="number">Refused<th class="number">Failed<th class="number">Mean time</thead>
+        <thead><tr><th id="th-route">Route<th id="th-count" class="number">Total<th id="th-refused" class="number">Rejected<th id="th-failed" class="number">Errors<th id="th-mean" class="number">Avg time</thead>
         <tbody id="requests"></tbody>
       </table>
     </div>

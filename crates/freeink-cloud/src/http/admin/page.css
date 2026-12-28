@@ -23,7 +23,7 @@ ul { padding: 0; list-style: none; }
 code { font: 0.95em ui-monospace, monospace; overflow-wrap: anywhere; }
 header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 24px; }
 header p, .hint, #who, #since, dt { color: var(--soft); }
-header button { margin-left: auto; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 section {
   background: var(--sheet); border: 1px solid var(--line); border-radius: 8px;
   padding: 16px 20px 20px; margin-bottom: 16px;

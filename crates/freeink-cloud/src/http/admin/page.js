@@ -5,25 +5,204 @@ const DAY = 86400;
 let password = sessionStorage.getItem("password"); // until this tab closes
 let shown = null; // what is on the page now
 
+const TEXT = {
+  en: {
+    switchLang: "Tiếng Việt",
+    switchLangAria: "Chuyển sang tiếng Việt",
+    signOut: "Sign out",
+    passwordLabel: "Admin password",
+    signIn: "Sign in",
+    signInHintPrefix: "Run ",
+    signInHintSuffix: " to generate a new password.",
+    stateLabel: "Server status",
+    accountsTitle: "Accounts",
+    thUser: "User",
+    thSpace: "Quota",
+    thDevices: "Devices",
+    thLast: "Last active",
+    thActions: "Actions",
+    invitesTitle: "Invitations",
+    newInvite: "New invitation",
+    requestsTitle: "Requests",
+    thRoute: "Route",
+    thCount: "Total",
+    thRefused: "Rejected",
+    thFailed: "Errors",
+    thMean: "Avg time",
+    cancel: "Cancel",
+    justNow: "just now",
+    minutesAgo: (n) => `${n} min ago`,
+    hoursAgo: (n) => `${n} hr ago`,
+    daysAgo: (n) => `${n} ${n === 1 ? "day" : "days"} ago`,
+    noAnswer: "Unable to reach the server.",
+    notThere: "This item no longer exists.",
+    staleData: (msg) => `${msg} Showing previously loaded data.`,
+    allGood: "All systems healthy.",
+    lastBackup: "Last complete backup",
+    noBackupYet: "None yet",
+    backupNotSet: "FREEINK_BACKUP_TO is not set",
+    promisedSpace: "Allocated quota",
+    of: (a, b) => `${a} of ${b}`,
+    notesTake: "Storage used",
+    inAccounts: (n) => `across ${n} ${n === 1 ? "account" : "accounts"}`,
+    connectedNow: "Connected now",
+    devicesCount: (n) => `${n} ${n === 1 ? "device" : "devices"}`,
+    noAccounts: "No accounts yet.",
+    who: {
+      invite: "An invitation code is required to create an account.",
+      open: "Open registration: anyone can create an account without an invitation.",
+      closed: "Registration is closed: no new accounts can be created right now.",
+    },
+    since: (when) => `Since server startup (${when}).`,
+    noDevice: "No devices",
+    today: "Today",
+    spaceOf: (user) => `Quota for ${user}`,
+    quotaBtn: "Quota…",
+    deleteBtn: "Delete…",
+    revokeBtn: "Revoke",
+    endsToday: "expires today",
+    validFor: (n) => `valid for ${n} ${n === 1 ? "day" : "days"}`,
+    waits: "waiting",
+    inviteShownOnce: "Share this code with one person. It is only shown once.",
+    quotaDialogTitle: (user) => `Storage quota for ${user}`,
+    quotaDialogText: "If lower than current usage, the user keeps existing notes but cannot upload new changes.",
+    quotaDialogLabel: "Quota (MB)",
+    quotaDialogOk: "Save",
+    deleteDialogTitle: (user) => `Delete ${user}`,
+    deleteDialogText: "This permanently removes the account and its notes from the server. Notes already on the user's devices stay there. Backups retain this account until they expire.",
+    deleteDialogLabel: "Type the username to confirm",
+    deleteDialogOk: "Delete",
+    wrongName: "The username does not match.",
+    translate: (msg) => msg,
+  },
+  vi: {
+    switchLang: "English",
+    switchLangAria: "Switch to English",
+    signOut: "Đăng xuất",
+    passwordLabel: "Mật khẩu quản trị",
+    signIn: "Đăng nhập",
+    signInHintPrefix: "Chạy lệnh ",
+    signInHintSuffix: " để tạo mật khẩu mới.",
+    stateLabel: "Trạng thái máy chủ",
+    accountsTitle: "Tài khoản",
+    thUser: "Người dùng",
+    thSpace: "Dung lượng",
+    thDevices: "Thiết bị",
+    thLast: "Lần dùng cuối",
+    thActions: "Thao tác",
+    invitesTitle: "Mã mời",
+    newInvite: "Tạo mã mời",
+    requestsTitle: "Thống kê yêu cầu",
+    thRoute: "Đường dẫn",
+    thCount: "Tổng",
+    thRefused: "Bị từ chối",
+    thFailed: "Lỗi",
+    thMean: "TB thời gian",
+    cancel: "Hủy",
+    justNow: "vừa xong",
+    minutesAgo: (n) => `${n} phút trước`,
+    hoursAgo: (n) => `${n} giờ trước`,
+    daysAgo: (n) => `${n} ngày trước`,
+    noAnswer: "Không kết nối được với máy chủ.",
+    notThere: "Mục này không còn tồn tại.",
+    staleData: (msg) => `${msg} Dữ liệu bên dưới có thể đã cũ.`,
+    allGood: "Mọi thứ hoạt động bình thường.",
+    lastBackup: "Bản sao lưu đầy đủ gần nhất",
+    noBackupYet: "Chưa có",
+    backupNotSet: "Chưa đặt FREEINK_BACKUP_TO",
+    promisedSpace: "Tổng dung lượng đã cấp",
+    of: (a, b) => `${a} / ${b}`,
+    notesTake: "Dung lượng đang dùng",
+    inAccounts: (n) => `trên ${n} tài khoản`,
+    connectedNow: "Đang kết nối",
+    devicesCount: (n) => `${n} thiết bị`,
+    noAccounts: "Chưa có tài khoản nào.",
+    who: {
+      invite: "Cần có mã mời để tạo tài khoản mới.",
+      open: "Đăng ký mở: ai cũng có thể tạo tài khoản không cần mã mời.",
+      closed: "Đã khóa đăng ký: hiện không thể tạo thêm tài khoản.",
+    },
+    since: (when) => `Tính từ lúc máy chủ khởi động (${when}).`,
+    noDevice: "Chưa có thiết bị",
+    today: "Hôm nay",
+    spaceOf: (user) => `Dung lượng của ${user}`,
+    quotaBtn: "Dung lượng…",
+    deleteBtn: "Xóa…",
+    revokeBtn: "Thu hồi",
+    endsToday: "hết hạn hôm nay",
+    validFor: (n) => `còn hạn ${n} ngày`,
+    waits: "đang chờ",
+    inviteShownOnce: "Gửi mã này cho một người dùng. Mã chỉ hiển thị đúng một lần.",
+    quotaDialogTitle: (user) => `Dung lượng của ${user}`,
+    quotaDialogText: "Nếu thấp hơn mức đang dùng, người dùng vẫn giữ được ghi chú cũ nhưng không thể tải thêm thay đổi mới.",
+    quotaDialogLabel: "Giới hạn (MB)",
+    quotaDialogOk: "Lưu",
+    deleteDialogTitle: (user) => `Xóa tài khoản ${user}`,
+    deleteDialogText: "Thao tác này xóa vĩnh viễn tài khoản và ghi chú khỏi máy chủ. Ghi chú đang có trên thiết bị của người dùng vẫn giữ nguyên. Bản sao lưu còn giữ tài khoản này cho đến khi hết hạn.",
+    deleteDialogLabel: "Nhập lại tên người dùng để xác nhận",
+    deleteDialogOk: "Xóa",
+    wrongName: "Tên người dùng không khớp.",
+    translate: (msg) => {
+      const lower = msg.toLowerCase();
+      if (lower.includes("incorrect password") || lower.includes("password is wrong")) {
+        return "Mật khẩu không đúng";
+      }
+      if (lower.includes("disk is almost full") || lower.includes("disk is full")) {
+        return "Ổ đĩa gần đầy. Máy chủ tạm ngừng nhận tệp mới";
+      }
+      if (lower.includes("allocated quotas exceed") || lower.includes("could fill the disk")) {
+        return "Tổng dung lượng đã cấp vượt quá chỗ trống ổ đĩa. Hãy giảm FREEINK_QUOTA_MB";
+      }
+      if (lower.includes("objects are missing or damaged")) {
+        return "Phát hiện tệp dữ liệu bị thiếu hoặc hỏng";
+      }
+      const backupMatch = lower.match(/no complete backup in the last (\d+) days?/);
+      if (backupMatch) {
+        return `Chưa có bản sao lưu đầy đủ trong ${backupMatch[1]} ngày qua`;
+      }
+      const quotaMatch = msg.match(
+        /all accounts together could then need ([\d.]+ GB), and the disk has ([\d.]+ GB)/i,
+      );
+      if (quotaMatch) {
+        return `Tổng dung lượng các tài khoản sẽ cần tới ${quotaMatch[1]}, nhưng ổ đĩa chỉ có ${quotaMatch[2]} cho các tài khoản. Hãy giảm FREEINK_QUOTA_MB, thu hồi bớt mã mời hoặc nâng cấp ổ đĩa`;
+      }
+      return msg;
+    },
+  },
+};
+
+function saved_lang() {
+  const stored = localStorage.getItem("freeink-admin-lang");
+  if (stored === "en" || stored === "vi") return stored;
+  return navigator.language?.toLowerCase().startsWith("vi") ? "vi" : "en";
+}
+
+let lang = saved_lang();
+const t = () => TEXT[lang];
+const locale = () => (lang === "vi" ? "vi" : "en");
+
 function make(name, set = {}, ...inside) {
   const element = Object.assign(document.createElement(name), set);
   element.append(...inside);
   return element;
 }
 
-const plural = (n, one) => `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
-const sentence = (text) => text[0].toUpperCase() + text.slice(1) + ".";
+function sentence(text) {
+  const translated = t().translate(text);
+  const trimmed = translated.replace(/\.+$/, "");
+  return trimmed[0].toUpperCase() + trimmed.slice(1) + ".";
+}
 
 function size(bytes) {
   const [unit, by] = bytes >= 2 ** 30 ? ["GB", 2 ** 30] : ["MB", 2 ** 20];
-  return `${(bytes / by).toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}`;
+  return `${(bytes / by).toLocaleString(locale(), { maximumFractionDigits: 1 })} ${unit}`;
 }
 
 function ago(seconds) {
-  if (seconds < 90) return "just now";
-  if (seconds < 5400) return `${Math.round(seconds / 60)} minutes ago`;
-  if (seconds < 2 * DAY) return `${Math.round(seconds / 3600)} hours ago`;
-  return `${Math.floor(seconds / DAY)} days ago`;
+  if (seconds < 90) return t().justNow;
+  if (seconds < 5400) return t().minutesAgo(Math.round(seconds / 60));
+  if (seconds < 2 * DAY) return t().hoursAgo(Math.round(seconds / 3600));
+  return t().daysAgo(Math.floor(seconds / DAY));
 }
 
 function meter(part, all, label) {
@@ -31,6 +210,38 @@ function meter(part, all, label) {
   bar.classList.toggle("full", part >= all * 0.9);
   bar.setAttribute("aria-label", label);
   return bar;
+}
+
+function apply_language() {
+  const s = t();
+  document.documentElement.lang = lang;
+  const langBtn = $("#lang");
+  langBtn.textContent = s.switchLang;
+  langBtn.setAttribute("aria-label", s.switchLangAria);
+  $("#sign-out").textContent = s.signOut;
+  $("#password-label").textContent = s.passwordLabel;
+  $("#sign-in-btn").textContent = s.signIn;
+  $("#sign-in-hint").replaceChildren(
+    s.signInHintPrefix,
+    make("code", {}, "freeink-cloud admin"),
+    s.signInHintSuffix,
+  );
+  $("#state-section").setAttribute("aria-label", s.stateLabel);
+  $("#accounts-title").textContent = s.accountsTitle;
+  $("#th-user").textContent = s.thUser;
+  $("#th-space").textContent = s.thSpace;
+  $("#th-devices").textContent = s.thDevices;
+  $("#th-last").textContent = s.thLast;
+  $("#th-actions").textContent = s.thActions;
+  $("#invites-title").textContent = s.invitesTitle;
+  $("#invite").textContent = s.newInvite;
+  $("#requests-title").textContent = s.requestsTitle;
+  $("#th-route").textContent = s.thRoute;
+  $("#th-count").textContent = s.thCount;
+  $("#th-refused").textContent = s.thRefused;
+  $("#th-failed").textContent = s.thFailed;
+  $("#th-mean").textContent = s.thMean;
+  $("#cancel").textContent = s.cancel;
 }
 
 // ---- The server ----
@@ -45,13 +256,13 @@ async function ask(path, body) {
     response = await fetch(`admin/${path}`, set);
     answer = await response.json();
   } catch {
-    throw new Refused("The server does not answer.");
+    throw new Refused(t().noAnswer);
   }
-  if (response.status === 401) sign_out(answer.message + ".");
-  if (!response.ok) throw new Refused(answer.message + ".");
+  if (response.status === 401) sign_out(sentence(answer.message));
+  if (!response.ok) throw new Refused(sentence(answer.message));
   if (path === "state") return answer;
   if (answer.Err) throw new Refused(sentence(answer.Err));
-  if (answer.Ok === false) throw new Refused("It is not there any more.");
+  if (answer.Ok === false) throw new Refused(t().notThere);
   return answer.Ok;
 }
 
@@ -67,7 +278,7 @@ async function refresh() {
     if (!(e instanceof Refused)) throw e;
     if (!password) return; // the sign-in says why
     if (!shown) return sign_out(e.message);
-    lost.textContent = `${e.message} The numbers below are old.`;
+    lost.textContent = t().staleData(e.message);
     lost.hidden = false;
   }
 }
@@ -75,12 +286,13 @@ async function refresh() {
 // ---- The page ----
 
 function show(state) {
+  const s = t();
   $("#sign-in").hidden = true;
   $("main").hidden = $("#sign-out").hidden = false;
   $("#version").textContent = state.version;
 
   const problems = state.problems.map((why) => make("li", { className: "bad" }, sentence(why)));
-  const good = make("li", { className: "good" }, "Everything is fine.");
+  const good = make("li", { className: "good" }, s.allGood);
   $("#health").replaceChildren(...(problems.length ? problems : [good]));
 
   const facts = [];
@@ -88,64 +300,60 @@ function show(state) {
     facts.push(make("div", {}, make("dt", {}, name), make("dd", {}, ...inside)));
   };
   const small = (text) => make("small", {}, text);
-  const last = state.backup_at ? ago(state.now - state.backup_at) : "None yet";
-  fact("Last complete backup", last, small(state.backup_to ?? "FREEINK_BACKUP_TO is not set"));
+  const last = state.backup_at ? ago(state.now - state.backup_at) : s.noBackupYet;
+  fact(s.lastBackup, last, small(state.backup_to ?? s.backupNotSet));
   if (state.room) {
     const [promised, there] = state.room;
-    const text = `${size(promised)} of ${size(there)}`;
-    fact("Promised to accounts", text, meter(promised, there, "Promised to accounts"));
+    fact(s.promisedSpace, s.of(size(promised), size(there)), meter(promised, there, s.promisedSpace));
   }
   const used = state.accounts.reduce((sum, a) => sum + a.bytes, 0);
-  fact("Notes take", size(used), small(`in ${plural(state.accounts.length, "account")}`));
-  fact("Connected now", plural(state.waiting, "device"));
+  fact(s.notesTake, size(used), small(s.inAccounts(state.accounts.length)));
+  fact(s.connectedNow, s.devicesCount(state.waiting));
   $("#facts").replaceChildren(...facts);
 
   const focus = document.activeElement?.ariaLabel; // new rows would lose it
   $("#accounts").replaceChildren(...state.accounts.map((a) => account(a, state.now)));
   if (!state.accounts.length) {
-    $("#accounts").append(make("tr", {}, make("td", { colSpan: 5 }, "Nobody yet.")));
+    $("#accounts").append(make("tr", {}, make("td", { colSpan: 5 }, s.noAccounts)));
   }
 
-  const who = {
-    invite: "Everybody needs one to make an account.",
-    open: "Nobody needs one: everybody can make an account.",
-    closed: "Nobody can make an account now, also not with one.",
-  };
-  $("#who").textContent = who[state.registration] ?? "";
+  $("#who").textContent = s.who[state.registration] ?? "";
   $("#invites").replaceChildren(...state.invites.map(invitation));
 
-  $("#since").textContent = `Since the server started, ${ago(state.now - state.since)}.`;
+  $("#since").textContent = s.since(ago(state.now - state.since));
   $("#requests").replaceChildren(...requests(state.requests));
   if (focus) document.querySelector(`button[aria-label="${CSS.escape(focus)}"]`)?.focus();
 }
 
 function account({ user, bytes, quota, devices, used }, now) {
+  const s = t();
   const days = used === null ? null : Math.floor((now - used) / DAY);
-  const last = days === null ? "No device" : days < 1 ? "Today" : `${plural(days, "day")} ago`;
+  const last = days === null ? s.noDevice : days < 1 ? s.today : s.daysAgo(days);
   const button = (text, onclick) => {
     const it = make("button", { onclick }, text);
     it.setAttribute("aria-label", `${text} ${user}`);
     return it;
   };
-  const space = make("td", { className: "space" }, `${size(bytes)} of ${size(quota)}`);
-  space.append(meter(bytes, quota, `Space of ${user}`));
+  const space = make("td", { className: "space" }, s.of(size(bytes), size(quota)));
+  space.append(meter(bytes, quota, s.spaceOf(user)));
   const change = make("td", { className: "actions" });
   change.append(
-    button("Space…", () => change_space(user, quota)),
-    button("Delete…", () => delete_account(user)),
+    button(s.quotaBtn, () => change_space(user, quota)),
+    button(s.deleteBtn, () => delete_account(user)),
   );
   return make("tr", {}, make("td", {}, user), space,
     make("td", { className: "number" }, String(devices)), make("td", {}, last), change);
 }
 
 function invitation([name, days]) {
-  const back = make("button", {}, "Take back");
-  back.setAttribute("aria-label", `Take back ${name}`);
+  const s = t();
+  const back = make("button", {}, s.revokeBtn);
+  back.setAttribute("aria-label", `${s.revokeBtn} ${name}`);
   back.onclick = () => act(back, async () => {
     await ask("uninvite", { name });
     $("#code").replaceChildren();
   });
-  const left = days < 1 ? "ends today" : `good for ${plural(days, "day")}`;
+  const left = days < 1 ? s.endsToday : s.validFor(days);
   return make("li", {}, make("code", {}, `${name}…`), left, back);
 }
 
@@ -160,11 +368,11 @@ function requests(all) {
     routes.set(route, sum);
   }
   const sorted = [...routes].sort(([, a], [, b]) => b.count - a.count);
-  const number = (text) => make("td", { className: "number" }, text.toLocaleString("en"));
+  const number = (text) => make("td", { className: "number" }, text.toLocaleString(locale()));
   return sorted.map(([route, r]) => {
     // These wait for news on purpose.
-    const ms = ((r.seconds / r.count) * 1000).toLocaleString("en", { maximumSignificantDigits: 2 });
-    const mean = route.endsWith("?wait") ? "waits" : `${ms} ms`;
+    const ms = ((r.seconds / r.count) * 1000).toLocaleString(locale(), { maximumSignificantDigits: 2 });
+    const mean = route.endsWith("?wait") ? t().waits : `${ms} ms`;
     return make("tr", {}, make("td", {}, make("code", {}, route)),
       number(r.count), number(r.refused), number(r.failed), number(mean));
   });
@@ -188,8 +396,7 @@ async function act(button, what) {
 
 $("#invite").onclick = (event) => act(event.target, async () => {
   const code = await ask("invite");
-  $("#code").replaceChildren(make("code", {}, code), make("br"),
-    "Give it to one person. It is shown only now.");
+  $("#code").replaceChildren(make("code", {}, code), make("br"), t().inviteShownOnce);
 });
 
 function open_dialog({ title, text, label, value, ok, danger, set, done }) {
@@ -224,28 +431,29 @@ function open_dialog({ title, text, label, value, ok, danger, set, done }) {
 $("#cancel").onclick = () => $("dialog").close();
 
 function change_space(user, quota) {
+  const s = t();
   open_dialog({
-    title: `Space of ${user}`,
-    text: "With less than it uses now, the account keeps its notes and cannot add any.",
-    label: "MB",
+    title: s.quotaDialogTitle(user),
+    text: s.quotaDialogText,
+    label: s.quotaDialogLabel,
     value: Math.round(quota / 2 ** 20),
-    ok: "Change",
+    ok: s.quotaDialogOk,
     set: { type: "number", min: 0, max: 2 ** 32 - 1, step: 1 },
     done: (mb) => ask("quota", { user, mb: Number(mb) }),
   });
 }
 
 function delete_account(user) {
+  const s = t();
   open_dialog({
-    title: `Delete ${user}`,
-    text: "This deletes the account and its notes from the server, for good. Its devices keep "
-      + "their notes. Backups have the account until they expire.",
-    label: "Type the name of the user",
+    title: s.deleteDialogTitle(user),
+    text: s.deleteDialogText,
+    label: s.deleteDialogLabel,
     value: "",
-    ok: "Delete",
+    ok: s.deleteDialogOk,
     danger: true,
     done: async (typed) => {
-      if (typed.trim().toLowerCase() !== user) throw new Refused("This is another name.");
+      if (typed.trim().toLowerCase() !== user) throw new Refused(s.wrongName);
       await ask("delete", { user });
     },
   });
@@ -266,6 +474,14 @@ function sign_out(why = "") {
 
 $("#sign-out").onclick = () => sign_out();
 
+$("#lang").onclick = () => {
+  lang = lang === "en" ? "vi" : "en";
+  localStorage.setItem("freeink-admin-lang", lang);
+  apply_language();
+  $("#sign-in .wrong").textContent = ""; // it is in the other language
+  if (shown) show(shown);
+};
+
 $("#sign-in").onsubmit = async (event) => {
   event.preventDefault();
   password = $("#password").value.trim();
@@ -275,6 +491,7 @@ $("#sign-in").onsubmit = async (event) => {
   $("#password").value = "";
 };
 
+apply_language();
 if (password) refresh();
 else sign_out();
 setInterval(() => document.hidden || !shown || refresh(), 30_000);
