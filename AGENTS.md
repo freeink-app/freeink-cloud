@@ -42,6 +42,13 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 - Work on a branch. Merge only when CI is green. Versions follow SemVer.
 - A release: set the version in `Cargo.toml`, `Cargo.lock` and `compose.yaml`, merge, and push the tag `v<version>`. CI then tests, publishes the image and makes a GitHub release, which tells all administrators. Its text is that of the tag, so write into it what they have to know. A published version never changes.
+- When GitHub shows the release as Latest, run `update-cloud.sh` of the repository `freeink`. It opens a pull request in `freeink` and one in `freeink-web` that move them to the new version, and each merges itself when its CI passed. Running it again does no harm.
+
+  ```sh
+  gh api repos/freeink-app/freeink/contents/update-cloud.sh -H 'Accept: application/vnd.github.raw' | bash
+  ```
+
+  Give the owner the links of both. If the new version needs other changes in the app or the web version, write down which ones, and do not change those repositories yourself.
 - Build steps and images are named by their exact hash. Dependabot suggests newer ones every month, and `audit.yml` looks for known holes every week.
 - Administrators do not build the server themselves. A security fix in a library, in Rust or in the base image needs a release, too.
 - Never change a database migration, a test vector or a place in an encryption that was released. Add a new one.
