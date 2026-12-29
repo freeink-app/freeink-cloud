@@ -69,7 +69,9 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         let missing = Error::Damaged("a page is missing");
         let mut manifest = self.full(note, MANIFEST)?.ok_or(missing.clone())?;
         if let Some(fields) = manifest.as_object_mut() {
-            fields.remove("folder"); // nobody else has to know it
+            // Not the folder, nor what this program does not know: it cannot tell whether that is
+            // for others.
+            fields.retain(|key, _| ["title", "created", "word", "pages"].contains(&&**key));
         }
         let ids = page_ids(&manifest);
         if ids.len() > MAX_LINK_PAGES {

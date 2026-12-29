@@ -9,6 +9,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod history;
+mod links;
 mod writer;
 
 use common::disk::Disk;
@@ -39,6 +40,7 @@ struct World {
     stamps: Cell<u64>,
     /// Those that a user removed.
     removed: RefCell<BTreeSet<String>>,
+    links: RefCell<links::Links>,
     /// The one that is at work is not here.
     devices: RefCell<Vec<Option<Device>>>,
 }
@@ -260,6 +262,7 @@ fn run(plan: Plan) {
         code: RefCell::default(),
         stamps: Cell::new(0),
         removed: RefCell::default(),
+        links: RefCell::default(),
         devices: RefCell::default(),
     });
     let network = |random: &mut Random, library: &Shared, program: &Program| Network {
@@ -333,7 +336,11 @@ fn run(plan: Plan) {
                 Err(e) => panic!("seed {seed}: {e:?}"),
             }
             device.library.0.borrow_mut().crash_in = None;
+            if random.chance(40) {
+                device.use_links();
+            }
         });
+        links::look(&world, seed);
         if random.chance(10) {
             // Two hours later, so only few old versions are left.
             let later = now() + 2 * 60 * 60;
@@ -370,6 +377,7 @@ fn run(plan: Plan) {
             let new = config_of(&at("second"));
             assert_eq!(backup::restore(&new, &to, None).unwrap(), 0);
             world.server.replace(Server::with(new));
+            links::forget_all(&world);
             world.each(|device| {
                 device.api.http.late.clear();
                 device.api.token = None;
@@ -402,6 +410,7 @@ fn run(plan: Plan) {
         assert_eq!(device.api.http.count, 1, "seed {seed}");
     });
 
+    world.with(0, |device| device.check_links(seed));
     world.with(0, |device| {
         // What lost a conflict is in a copy. The history has more than that, but nobody would look
         // for it there.
