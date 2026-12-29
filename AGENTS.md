@@ -35,6 +35,17 @@ The server keeps encrypted notes in sync, with their history, backups and share 
 - Optimize only after measuring, and report the numbers before and after.
 - Maintainability is a core requirement. **The goal is less unnecessary complexity, not fewer lines of code.**
 
+## Clean up from time to time
+
+After a few releases, or when the owner asks, look over the whole repository. Do it as its own work, never inside a feature or a fix.
+
+- **Look first.** List what costs time or causes bugs, worst first, with the file and the reason. No finding is a good result, too. Small safe ones can be fixed at once, the owner decides about larger ones.
+- **Remove before you rearrange:** dead code, second copies, options and dependencies that nothing needs, and `shortcut:` comments whose limit is reached. Search the whole repository for uses first, also tests, scripts, workflows and names in text.
+- **Simplify** where the code is harder than its job. Split a file only if it does two jobs.
+- **Move code between modules or change the architecture** only for a problem that exists now, such as two places that must always change together. Taste, age and length alone are no reasons.
+- **Nothing changes for the user.** Protocol 1, old clients, released migrations, test vectors and backups keep working, even where the code for them looks unused here. If no test covers what you touch, write one first. Run the test with several devices on other seeds after a change to merging, syncing or a library, and measure when speed or memory could change.
+- One kind of change in each commit, and the documents with it. Say what became simpler. If nothing did, leave it as it was.
+
 ## Where things are
 
 - `crates/freeink-sync` (MIT): messages, encryption, merging and the client's side. No network, database or threads.
