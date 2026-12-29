@@ -466,6 +466,18 @@ Why it is built this way:
 - **The page at `/s`** tells people without FreeInk what to do. It is the only thing that a browser needs from here, asks the server for nothing, and may not by its policy. It does not know whether the link still works, because asking would tell the server who is there before FreeInk does. Whoever controls the server can change this page to read the key. That is the weakness of every page in a browser (section 5). Pasting the link into the app does not load the page.
 - **`FREEINK_LINKS=off`** answers like a server that has never heard of links. Turning it on again brings back those whose time is not over.
 
+Measured on this Mac, client and server in one release build, with a note of 200 pages with 300 strokes each (273 KB of JSON a page) and one with a PDF of 50 MB that is on the server already:
+
+| | 200 pages | PDF of 50 MB |
+|---|---|---|
+| Share | 2.3 s, 216 requests | under 0.01 s, 4 requests |
+| The same with 50 ms for each request | 15 s | 0.2 s |
+| Share again without a change | 2.2 s, 15 requests | under 0.01 s, 2 requests |
+| Open | 0.4 s, 202 requests | 0.07 s, 10 requests |
+| The same with 50 ms for each request | 13 s | 0.7 s |
+
+Eight downloads at once, without a pause, got 5 GB in 4 s and nothing after that. Another account wrote 150 times meanwhile: 95 % of its pushes took less than 1.7 ms, as without the downloads (2.5 ms). A real line is slower than that and can be full, which this does not show.
+
 Known limits:
 - Two devices that send another copy to the same link at the same time: the one that arrives last counts.
 - Who opens the link while another copy arrives begins again, once.
