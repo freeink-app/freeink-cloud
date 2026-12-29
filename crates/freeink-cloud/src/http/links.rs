@@ -11,6 +11,7 @@ use crate::links::NO_LINK;
 use crate::objects::name;
 use crate::{Cloud, Fault, RESERVE, now};
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, State};
 use axum::http::{header, request::Parts};
 use axum::middleware;
@@ -29,24 +30,27 @@ pub(super) fn routes(cloud: &Cloud) -> Router<Arc<Cloud>> {
         return Router::new();
     }
     // Always the same few bytes, and no work. A class behind one address may ask for them at once.
-    let file = |kind: &'static str, text: &'static str| {
-        get(async move || ([(header::CONTENT_TYPE, kind)], text))
-    };
+    let file =
+        |kind: &'static str, text: Bytes| get(async move || ([(header::CONTENT_TYPE, kind)], text));
+    let mut html = include_str!("links/page.html").to_string();
+    if cloud.config.web {
+        html = html.replace("data-web=\"off\"", "data-web=\"on\"");
+    }
     let page = Router::new()
-        .route(
-            "/s",
-            file("text/html; charset=utf-8", include_str!("links/page.html")),
-        )
+        .route("/s", file("text/html; charset=utf-8", html.into()))
         .route(
             "/s/page.js",
             file(
                 "text/javascript; charset=utf-8",
-                include_str!("links/page.js"),
+                include_str!("links/page.js").into(),
             ),
         )
         .route(
             "/s/page.css",
-            file("text/css; charset=utf-8", include_str!("links/page.css")),
+            file(
+                "text/css; charset=utf-8",
+                include_str!("links/page.css").into(),
+            ),
         )
         .layer(middleware::map_response(async |page| {
             super::admin::safe(page, POLICY)

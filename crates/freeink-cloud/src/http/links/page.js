@@ -8,6 +8,8 @@ const VI = {
   page: "Ghi chú được chia sẻ · FreeInk",
   title: "Có người chia sẻ một ghi chú với bạn",
   intro: "Bạn mở ghi chú bằng FreeInk, một cuốn sổ miễn phí cho máy Windows và Mac. Bạn không cần tài khoản.",
+  view: "Xem trên web",
+  "view-text": "Bạn đọc được ghi chú ở đó mà không cần cài gì. Muốn viết vào ghi chú, hãy mở bằng FreeInk:",
   "copy-title": "Chép liên kết này",
   copy: "Chép liên kết",
   done: "Đã chép.",
@@ -44,6 +46,8 @@ if (text === VI) $("#get").href += "?lang=vi";
 function show() {
   const is_whole = /^#[0-9a-f]{32}\.[\w-]{43}$/.test(location.hash);
   $("#steps").hidden = !is_whole;
+  $("#web").hidden = !is_whole || $("main").dataset.web !== "on";
+  $("#view").href = "app/" + location.hash;
   $("#incomplete").hidden = is_whole;
   $("#link").value = location.href;
   $("#copied").textContent = "";

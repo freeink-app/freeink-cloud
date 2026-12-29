@@ -167,6 +167,7 @@ tar -xzf freeink-web-<id>.tar.gz -C web --exclude index.html
 tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/index.html
 ```
 
+- **For share links**, set `FREEINK_WEB=on` in `.env` after installing it and run `docker compose up -d`. The page at `/s` then has the button “View on the web”. The web version must be able to [open links](https://github.com/freeink-app/freeink-web/pull/16). Set it to `off` before you turn the web version off.
 - **To go back**, repeat the last line with the previous archive. Keep the previous folder in `web`: open tabs still need it. Delete older ones after a few days.
 - **To turn it off**, delete `web/index.html`. Tabs that are open keep working until they are closed.
 - If you use your own reverse proxy, copy the part `/app` from the [Caddyfile](../Caddyfile), or use [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` and `/v1` must have the same address, and nothing on the way may cache, rewrite or add scripts to these pages.
@@ -182,6 +183,7 @@ All configuration uses environment variables. See [.env.example](../.env.example
 | `FREEINK_REGISTRATION` | `invite` | `invite`, `open`, or `closed` |
 | `FREEINK_QUOTA_MB` | 2048 | Storage quota per account (includes history) |
 | `FREEINK_LINKS` | `on` | Set to `off` to disable share links |
+| `FREEINK_WEB` | `off` | Set to `on` if the web version is at `/app/`: share links then offer to open it |
 | `FREEINK_BEHIND_PROXY` | 0 | Set to `1` if a reverse proxy supplies the client IP |
 | `FREEINK_KEEP_ALL_HOURS` | 24 | How long to keep one version every 5 minutes (all replaced versions are kept during the first hour; before 0.3.0 all versions were kept for this entire window) |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | How long to keep one version per hour |
