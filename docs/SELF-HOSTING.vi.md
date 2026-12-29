@@ -128,7 +128,7 @@ Tài khoản đầy dung lượng vẫn dùng bình thường trên thiết bị
 
 ### Liên kết chia sẻ
 
-Người dùng có thể chia sẻ một bản sao của ghi chú bằng liên kết. Ai có liên kết đều mở được trong 7, 30 hoặc 90 ngày mà không cần tài khoản. Khóa giải mã nằm ở phần sau dấu `#`, phần này không bao giờ được gửi tới máy chủ, nên bạn cũng không đọc được ghi chú đã chia sẻ. Trang `/s` hướng dẫn người nhận cách mở liên kết bằng FreeInk.
+Người dùng có thể chia sẻ một bản sao của ghi chú bằng liên kết. Ai có liên kết đều mở được trong 7, 30 hoặc 90 ngày mà không cần tài khoản. Khóa giải mã nằm ở phần sau dấu `#`, phần này không bao giờ được gửi tới máy chủ, nên bạn cũng không đọc được ghi chú đã chia sẻ. Nếu có [bản web](#bản-web), liên kết mở ngay ở đó. Nếu không, trang `/s` hướng dẫn người nhận cách mở liên kết bằng FreeInk.
 
 - **Nếu có người khiếu nại về một liên kết**, hãy gỡ nó bằng `freeink-cloud unlink <link>` hoặc trên trang quản trị. Dùng 32 chữ và số nằm giữa dấu `#` và dấu chấm. **Đừng lưu phần sau dấu chấm: đó là khóa để đọc ghi chú.** Ai đã mở trước đó vẫn giữ bản sao của họ.
 - Bản chia sẻ tính vào quota của người chia sẻ. Mỗi tài khoản có tối đa 50 liên kết, mỗi liên kết tối đa 200 MB, và tất cả liên kết của một tài khoản gửi đi tối đa 5 GB mỗi ngày.
@@ -167,10 +167,9 @@ tar -xzf freeink-web-<id>.tar.gz -C web --exclude index.html
 tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/index.html
 ```
 
-- **Với liên kết chia sẻ**, cài bản web xong thì đặt `FREEINK_WEB=on` trong `.env` rồi chạy `docker compose up -d`. Khi đó trang `/s` có nút “Xem trên web”. Cần bản web có [phần mở liên kết](https://github.com/freeink-app/freeink-web/pull/16). Đặt lại `off` trước khi tắt bản web.
 - **Để quay lại bản cũ**, chạy lại dòng cuối với tệp nén trước đó. Giữ thư mục của bản trước trong `web` vì các tab đang mở vẫn cần. Vài ngày sau có thể xóa những thư mục cũ hơn.
-- **Để tắt**, xóa `web/index.html`. Các tab đang mở vẫn chạy cho đến khi đóng.
-- Nếu dùng reverse proxy riêng, hãy chép phần `/app` trong [Caddyfile](../Caddyfile), hoặc dùng [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` và `/v1` phải cùng một địa chỉ, và không thứ gì ở giữa được lưu cache, sửa hay chèn script vào các trang này.
+- **Để tắt**, xóa `web/index.html`. Khi đó liên kết chia sẻ lại hiện trang `/s`. Các tab đang mở vẫn chạy cho đến khi đóng.
+- Nếu dùng reverse proxy riêng, hãy chép các phần `/app` và `/s` trong [Caddyfile](../Caddyfile), hoặc dùng [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` và `/v1` phải cùng một địa chỉ, và không thứ gì ở giữa được lưu cache, sửa hay chèn script vào các trang này.
 
 ## Cấu hình
 
@@ -183,7 +182,6 @@ Mọi thiết lập đều dùng biến môi trường. Xem mẫu tại [.env.ex
 | `FREEINK_REGISTRATION` | `invite` | `invite`, `open` hoặc `closed` |
 | `FREEINK_QUOTA_MB` | 2048 | Dung lượng tối đa mỗi tài khoản (gồm cả lịch sử) |
 | `FREEINK_LINKS` | `on` | Đặt `off` để tắt liên kết chia sẻ |
-| `FREEINK_WEB` | `off` | Đặt `on` nếu có bản web ở `/app/`: trang của liên kết chia sẻ sẽ có nút mở bản web |
 | `FREEINK_BEHIND_PROXY` | 0 | Đặt `1` nếu chạy sau reverse proxy cung cấp IP người dùng |
 | `FREEINK_KEEP_ALL_HOURS` | 24 | Thời gian giữ 1 bản mỗi 5 phút (trong giờ đầu giữ mọi bản bị thay thế; trước 0.3.0 giữ toàn bộ trong suốt khoảng này) |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | Thời gian giữ 1 bản mỗi giờ |

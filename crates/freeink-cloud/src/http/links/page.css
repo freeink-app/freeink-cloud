@@ -13,13 +13,10 @@ ol { margin: 24px 0; padding-left: 1.4em; display: grid; gap: 20px; }
 li::marker { font-weight: 700; }
 li p, .soft { color: var(--soft); font-size: 15px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
-input, button, .button { font: inherit; border-radius: 6px; padding: 9px 12px; }
+input, button { font: inherit; border-radius: 6px; padding: 9px 12px; }
 input { flex: 1 1 200px; min-width: 0; color: var(--soft); background: var(--page); border: 1px solid var(--edge); text-overflow: ellipsis; }
-button, .button { color: var(--on-blue); background: var(--blue); border: 1px solid var(--blue); cursor: pointer; }
+button { color: var(--on-blue); background: var(--blue); border: 1px solid var(--blue); cursor: pointer; }
 a { color: var(--blue); }
-.button { display: inline-block; text-decoration: none; }
-#web { margin-top: 20px; }
-#web p { margin-top: 8px; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 #incomplete, noscript p { margin: 20px 0; font-weight: 600; }
 #note { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }

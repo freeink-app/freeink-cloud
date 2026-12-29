@@ -342,19 +342,11 @@ fn a_server_can_do_without_links() {
     ann.share(LINK, ["title", "page", "file"]).unwrap();
     let page = server.send("GET", "/s", None, "");
     assert_eq!(page.0, 200);
-    let leads_to_web = |page: &[u8]| String::from_utf8_lossy(page).contains("data-web=\"on\"");
-    assert!(!leads_to_web(&page.1));
     let policy = server.header("/s", "content-security-policy").unwrap();
     assert!(policy.starts_with("default-src 'none'"), "{policy}");
     let referrer = server.header("/s", "referrer-policy");
     assert_eq!(referrer.as_deref(), Some("no-referrer"));
     let token = ann.api.token.clone();
-    drop(server);
-
-    let mut web = config.clone();
-    web.web = true;
-    let server = Server::with(web);
-    assert!(leads_to_web(&server.send("GET", "/s", None, "").1));
     drop(server);
 
     let mut off = config.clone();

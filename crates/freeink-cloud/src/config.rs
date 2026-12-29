@@ -24,8 +24,6 @@ pub struct Config {
     pub retention: Retention,
     /// Whether users may share notes with everybody who has the link.
     pub links: bool,
-    /// The web version is at `/app/`, so the page of a link leads there.
-    pub web: bool,
 }
 
 /// How long old revisions stay, in seconds since they were replaced.
@@ -68,12 +66,6 @@ impl Config {
             None => Ok(None),
             Some(v) => v.parse().map(Some).map_err(|_| wrong(name, &v)),
         };
-        let switch = |name: &str, usual: bool| match get(name).as_deref() {
-            None => Ok(usual),
-            Some("on") => Ok(true),
-            Some("off") => Ok(false),
-            Some(other) => Err(wrong(name, other)),
-        };
         let data = PathBuf::from(get("FREEINK_DATA").unwrap_or("data".into()));
         let objects = data.join("objects");
         let retention = Retention {
@@ -102,8 +94,11 @@ impl Config {
             backup_every: number("FREEINK_BACKUP_HOURS", 24)?.max(1) * 60 * 60,
             backup_keep: number("FREEINK_BACKUP_KEEP_DAYS", 35)? * DAY,
             retention,
-            links: switch("FREEINK_LINKS", true)?,
-            web: switch("FREEINK_WEB", false)?,
+            links: match get("FREEINK_LINKS").as_deref() {
+                None | Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(wrong("FREEINK_LINKS", other)),
+            },
             data,
         })
     }
