@@ -7,7 +7,7 @@ Máy chủ đám mây tùy chọn cho [FreeInk](https://github.com/freeink-app/f
 - **Không bắt buộc.** FreeInk vẫn hoạt động đầy đủ khi không dùng đám mây và khi ngoại tuyến.
 - **Riêng tư.** Ghi chú được mã hóa ngay trên thiết bị của bạn. Máy chủ lẫn người vận hành đều không thể đọc nội dung.
 - **Không sợ mất bài.** Nếu hai thiết bị cùng sửa một trang (kể cả lúc ngoại tuyến), cả hai thay đổi đều được giữ lại. Phần nào không tự gộp được sẽ được lưu vào lịch sử phiên bản trên máy chủ và ứng dụng sẽ báo cho bạn biết. Bạn có thể khôi phục phiên bản cũ hoặc ghi chú đã xóa.
-- **Chia sẻ với bất kỳ ai.** Một liên kết mở được bản sao của ghi chú mà không cần tài khoản. Khóa nằm trong liên kết nên máy chủ không đọc được. Liên kết hết hạn sau 7, 30 hoặc 90 ngày, hoặc bất cứ lúc nào bạn muốn. *(Cần phiên bản FreeInk có tính năng này, hiện chưa phát hành.)*
+- **Chia sẻ với bất kỳ ai.** Một liên kết mở được bản sao của ghi chú mà không cần tài khoản. Khóa nằm trong liên kết nên máy chủ không đọc được. Liên kết hết hạn sau 7, 30 hoặc 90 ngày, hoặc bất cứ lúc nào bạn muốn. *(Cần FreeInk 1.34 trở lên.)*
 - **Tự chạy máy chủ riêng.** Bạn có thể tự cài đặt bằng một câu lệnh với cùng mã nguồn này, không cần phụ thuộc dịch vụ bên thứ ba.
 
 **Trạng thái: mới.** Dùng được từ FreeInk 1.17 trở lên qua mục **••• → FreeInk Cloud…**. Máy chủ chính thức của FreeInk hiện chỉ mở theo lời mời, và bạn có thể gửi yêu cầu ngay trong cửa sổ đó. Bạn cũng có thể kết nối tới máy chủ do mình hoặc người quen tự dựng. Xem thêm [hướng dẫn sử dụng](https://freeink.huythedev.com/guide.html#cloud) cho phần thao tác trong ứng dụng. Nhớ luôn bật tính năng sao lưu tự động cục bộ của FreeInk và đừng bao giờ để bản sao duy nhất trên đám mây.
