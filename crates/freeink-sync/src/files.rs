@@ -96,16 +96,7 @@ impl FileRef {
             }
             return Ok(to);
         }
-        if size <= PIECE as u64 {
-            let content = read(0, size as usize)?;
-            let key = account.of_file(Hash::of(&content));
-            if size > 0 {
-                to.objects.push(Hash::of(&key.seal(&place(0, 1), &content)));
-            }
-            to.key = key.to_text();
-            return Ok(to);
-        }
-        // The key comes from the whole content, so a longer file is read twice.
+        // The key comes from the whole content, so this reads it twice.
         let mut content = Sha256::new();
         for size in even(size) {
             content.update(read(from, size as usize)?);

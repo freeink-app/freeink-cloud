@@ -206,18 +206,11 @@ fn copy_objects(
         Ok(tx.execute(sql, [&skipped])?)
     })?;
     let mut stmt = conn.prepare(
-        "WITH changed AS (
-            SELECT account, hash FROM objects WHERE added >= ?1
-            UNION
-            SELECT account, hash FROM revisions JOIN revision_objects USING (account, rev)
-                WHERE at >= ?1
-            UNION
-            SELECT account, hash FROM objects
-                WHERE EXISTS (SELECT 1 FROM done WHERE substr(name, 1, length(?2)) = ?2)
-                AND ?2 || account || ' ' || lower(hex(hash)) IN (SELECT name FROM done))
-         SELECT account, hash, (SELECT name FROM done
-            WHERE name = ?2 || account || ' ' || lower(hex(hash)))
-         FROM changed",
+        "SELECT account, hash, name FROM objects
+         LEFT JOIN done ON name = ?2 || account || ' ' || lower(hex(hash))
+         WHERE added >= ?1 OR name IS NOT NULL OR (account, hash) IN
+            (SELECT account, hash FROM revisions JOIN revision_objects USING (account, rev)
+             WHERE at >= ?1)",
     )?;
     let all = stmt.query_map(params![since, skipped], |r| {
         Ok((r.get(0)?, Hash(r.get(1)?), r.get(2)?))
