@@ -209,6 +209,11 @@ fn is(error: &Error, problem: Problem) -> bool {
     matches!(error, Error::Refused(p, ..) if *p == problem)
 }
 
+/// Something changed meanwhile. `sync` then begins again.
+fn try_again() -> Error {
+    Error::Refused(Problem::Conflict, "Try again".into(), Vec::new())
+}
+
 impl<L: Library, H: Http> Client<'_, L, H> {
     /// Brings changes in both directions.
     pub fn sync(&mut self) -> Result<Report, Error> {

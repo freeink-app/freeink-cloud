@@ -2,6 +2,7 @@
 
 use super::{
     Change, Client, Known, Library, LocalNote, Position, Record, Report, TRIES, is, page_ids,
+    try_again,
 };
 use crate::api::Http;
 use crate::content::{Common, Part, give_ids, picture_ids, put_pictures, shown};
@@ -195,8 +196,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                 }
                 // It took so long that the server has thinned out what was new then.
                 Err(e) if is(&e, Problem::NotFound) && self.has_newer(note, &new)? => {
-                    let again = "Try again".into();
-                    return Err(Error::Refused(Problem::Conflict, again, Vec::new()));
+                    return Err(try_again());
                 }
                 Err(e) if matches!(e, Error::Damaged(_)) || is(&e, Problem::NotFound) => {
                     report.damaged.insert(note);
@@ -294,11 +294,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
         let found = all.iter().flatten().find(is_it).ok_or(missing.clone())?;
         if record.known.get(&part).map(|k| k.rev) != Some(found.rev) {
             // Another device was faster. The next pull brings that, too.
-            return Err(Error::Refused(
-                Problem::Conflict,
-                "Try again".into(),
-                Vec::new(),
-            ));
+            return Err(try_again());
         }
         self.open(found)?.ok_or(missing)
     }

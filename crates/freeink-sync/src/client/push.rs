@@ -2,6 +2,7 @@
 
 use super::{
     Change, Client, Known, Library, LocalNote, Pending, Position, Record, Sending, TRIES, is,
+    try_again,
 };
 use crate::Error;
 use crate::api::Http;
@@ -361,8 +362,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             Err(Error::Damaged(_)) => {
                 // The server came back from a backup without it, and here it was deleted.
                 self.library.set_file_ref(file, None)?;
-                let again = "Try again".into();
-                Err(Error::Refused(Problem::Conflict, again, Vec::new()))
+                Err(try_again())
             }
             content => Ok(piece.seal(&content?)),
         }
