@@ -128,7 +128,7 @@ A full account keeps working locally on its devices, with new changes queued unt
 
 ### Share links
 
-Users can share a copy of a note as a link. Anyone with the link can open it without an account for 7, 30, or 90 days. The key is in the part of the link after `#`, which never reaches your server, so you cannot read shared notes either. The page at `/s` explains to visitors how to open the link in FreeInk.
+Users can share a copy of a note as a link. Anyone with the link can open it without an account for 7, 30, or 90 days. The key is in the part of the link after `#`, which never reaches your server, so you cannot read shared notes either. Links open in [the web version](#the-web-version) if you have it. Otherwise the page at `/s` explains to visitors how to open the link in FreeInk.
 
 - **If you receive a complaint about a link**, end it with `freeink-cloud unlink <link>` or on the admin page. Use the 32 letters and digits between `#` and the dot. **Do not store the part after the dot: it is the key to the note.** Copies that people have already opened stay with them.
 - Shared copies count toward the owner's quota. An account can have 50 links of up to 200 MB each, and all of its links together send at most 5 GB per day.
@@ -167,10 +167,9 @@ tar -xzf freeink-web-<id>.tar.gz -C web --exclude index.html
 tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/index.html
 ```
 
-- **For share links**, set `FREEINK_WEB=on` in `.env` after installing it and run `docker compose up -d`. The page at `/s` then has the button “View on the web”. The web version must be able to [open links](https://github.com/freeink-app/freeink-web/pull/16). Set it to `off` before you turn the web version off.
 - **To go back**, repeat the last line with the previous archive. Keep the previous folder in `web`: open tabs still need it. Delete older ones after a few days.
-- **To turn it off**, delete `web/index.html`. Tabs that are open keep working until they are closed.
-- If you use your own reverse proxy, copy the part `/app` from the [Caddyfile](../Caddyfile), or use [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` and `/v1` must have the same address, and nothing on the way may cache, rewrite or add scripts to these pages.
+- **To turn it off**, delete `web/index.html`. Share links then show the page at `/s` again. Tabs that are open keep working until they are closed.
+- If you use your own reverse proxy, copy the parts for `/app` and `/s` from the [Caddyfile](../Caddyfile), or use [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` and `/v1` must have the same address, and nothing on the way may cache, rewrite or add scripts to these pages.
 
 ## Settings
 
@@ -183,7 +182,6 @@ All configuration uses environment variables. See [.env.example](../.env.example
 | `FREEINK_REGISTRATION` | `invite` | `invite`, `open`, or `closed` |
 | `FREEINK_QUOTA_MB` | 2048 | Storage quota per account (includes history) |
 | `FREEINK_LINKS` | `on` | Set to `off` to disable share links |
-| `FREEINK_WEB` | `off` | Set to `on` if the web version is at `/app/`: share links then offer to open it |
 | `FREEINK_BEHIND_PROXY` | 0 | Set to `1` if a reverse proxy supplies the client IP |
 | `FREEINK_KEEP_ALL_HOURS` | 24 | How long to keep one version every 5 minutes (all replaced versions are kept during the first hour; before 0.3.0 all versions were kept for this entire window) |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | How long to keep one version per hour |

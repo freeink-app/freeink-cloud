@@ -8,6 +8,16 @@
 {$DOMAIN} {
 	# The web version, if there is one in the folder `web`. The headers are those of docs/apache.conf in freeink-web.
 	redir /app /app/
+	# A share link opens in the web version, if there is one. The browser keeps the key behind the #.
+	@shared {
+		path /s
+		file {
+			root /srv/app
+			try_files /index.html
+		}
+	}
+	header @shared Cache-Control no-store
+	redir @shared /app/
 	handle /app/* {
 		header {
 			Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"

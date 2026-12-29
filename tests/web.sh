@@ -24,6 +24,7 @@ put() { docker run --rm -i -v "$PWD/web:/web" --entrypoint sh "$(docker compose 
 # Without the web version.
 page /app/ 404
 page /app/index.html 404
+ask /s 200 "s/page.js"
 
 put 'cd /web && mkdir one two && for id in one two; do
 	for file in app.js style.css cloud_bg.wasm; do echo "$id" > $id/$file; done
@@ -53,7 +54,9 @@ page /app/one/app.js 200 one
 # The rest is still that of the server.
 ask /v1/server 200 '"protocol"'
 ask /v1/server 200 "cache-control: no-store"
-ask /s 200 "s/page.js"
+ask /s 302 "location: /app/"
+ask /s 302 "cache-control: no-store"
+ask /s/page.js 200 "content-type: text/javascript"
 ask /admin 404
 ask /application 404
 ask /health/live 200
