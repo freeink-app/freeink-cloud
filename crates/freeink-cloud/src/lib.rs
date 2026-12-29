@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod http;
 pub mod limits;
+pub mod links;
 pub mod news;
 pub mod objects;
 pub mod repair;

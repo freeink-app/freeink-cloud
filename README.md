@@ -7,6 +7,7 @@ The optional cloud backend for [FreeInk](https://github.com/freeink-app/freeink)
 - **Optional.** FreeInk works completely without it, including offline.
 - **Private.** Notes are encrypted on your device. Neither the server nor its operator can read them.
 - **Safe against data loss.** If two devices edit the same page (even offline), both changes are kept. Anything that cannot be merged automatically is saved to version history on the server, and you get notified. Older versions and deleted notes can be restored.
+- **Share with anyone.** A link opens a copy of a note without an account. The key is in the link, so the server cannot read it. Links end after 7, 30, or 90 days, or whenever you want. *(Needs a FreeInk version with this feature, which is not released yet.)*
 - **Self-hostable.** Run your own instance with one command using the exact same code. No third-party service is required.
 
 **Status: new.** Supported in FreeInk 1.17 and later via **••• → FreeInk Cloud…**. The official FreeInk server is invite-only, and you can request an invitation right inside that window. You can also connect to your own server or one hosted by someone you trust. See the [user guide](https://freeink.huythedev.com/guide.html#cloud) for how to set it up in the app. Keep FreeInk's automatic local backup enabled, and do not rely on any cloud as your only copy.
@@ -40,6 +41,7 @@ freeink-cloud uninvite <code>           # Revoke an invitation
 freeink-cloud accounts                  # List accounts and disk usage
 freeink-cloud quota <user> <MB>         # Set storage quota for an account
 freeink-cloud delete <user>             # Delete an account and its server-side notes
+freeink-cloud unlink <link>             # End a share link
 
 # Admin web page (/admin)
 freeink-cloud admin                     # Enable /admin and print a new password

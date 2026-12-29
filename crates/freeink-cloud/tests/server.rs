@@ -24,15 +24,33 @@ fn nobody_reaches_the_data_of_somebody_else() {
     let push = ann.push(note, vec![part.clone()]).unwrap();
     let (hash, rev) = (part.body[0], part.rev);
     let session = ann.api.account().unwrap().sessions[0].id;
+    let link = Uuid::new_v4();
+    let new = PutLink {
+        note,
+        days: 30,
+        parts: vec![LinkPart {
+            part: MANIFEST,
+            rev,
+            body: vec![hash],
+            files: Vec::new(),
+        }],
+    };
+    ann.api.put_link(link, &new).unwrap();
 
     // Every request that needs a session, as somebody without one and as Bob.
-    let routes: BTreeSet<&str> = include_str!("../src/http.rs")
-        .split(".route(")
-        .skip(1)
-        .filter_map(|rest| rest.split('"').nth(1))
-        .collect();
+    let routes: BTreeSet<&str> = concat!(
+        include_str!("../src/http.rs"),
+        include_str!("../src/http/links.rs")
+    )
+    .split(".route(")
+    .skip(1)
+    .filter_map(|rest| rest.split('"').nth(1))
+    .collect();
     let mut tried = BTreeSet::from(["/v1/server", "/v1/accounts", "/v1/kdf", "/v1/sessions"]);
     tried.extend(["/health/live", "/health/ready", "/health/backup"]);
+    // `links.rs` has those for everybody who has a link.
+    tried.extend(["/v1/shared/{link}", "/v1/shared/{link}/{hash}"]);
+    tried.extend(["/s", "/s/page.js", "/s/page.css"]);
     let mut ask = |route, method: &str, path: String, body: String| {
         tried.insert(route);
         let (status, _) = server.send(method, &path, None, body.clone());
@@ -99,7 +117,22 @@ fn nobody_reaches_the_data_of_somebody_else() {
         ask("/v1/account", "DELETE", "/v1/account".into(), delete("ann")).0,
         403
     );
+    let path = format!("/v1/links/{link}");
+    assert_eq!(
+        ask("/v1/links", "GET", "/v1/links".into(), String::new()).1,
+        "[]"
+    );
+    assert_eq!(
+        ask("/v1/links/{link}", "PUT", path.clone(), json(&new)).0,
+        409
+    );
+    assert_eq!(
+        ask("/v1/links/{link}", "DELETE", path, String::new()).1,
+        "null"
+    );
+    assert_eq!(ann.api.links().unwrap().len(), 1, "it is still there");
     assert_eq!(tried, routes, "a new request needs a test here");
+    ann.api.end_link(link).unwrap();
 
     // Bob may use the same ids for his own things, and Ann does not notice.
     let part = bob.part(page, "of Bob");

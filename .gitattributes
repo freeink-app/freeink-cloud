@@ -1,3 +1,4 @@
 * text=auto
 *.bin binary
 *.db binary
+crates/freeink-cloud/tests/data-0.6.2/objects/** binary

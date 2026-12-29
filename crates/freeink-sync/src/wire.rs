@@ -13,6 +13,9 @@ pub const MANIFEST: Uuid = Uuid::nil();
 pub const MAX_OBJECT: usize = 8 * 1024 * 1024;
 pub const MAX_PARTS: usize = 1_000;
 pub const MAX_OBJECTS: usize = 20_000;
+/// The largest link: bytes of all its objects, and pages. Nobody opens a larger one either.
+pub const MAX_LINK: u64 = 200 * 1024 * 1024;
+pub const MAX_LINK_PAGES: usize = 2_000;
 
 /// The SHA-256 of an object, which is also its name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -104,6 +107,21 @@ pub struct ServerInfo {
     /// How many seconds `changes` can wait for something new. Older servers do not.
     #[serde(default)]
     pub max_wait: u64,
+    /// Nothing if the server has no links, because it is older or they are turned off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<LinkRules>,
+}
+
+/// Which links a server takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkRules {
+    /// After so many days a link may end.
+    pub days: Vec<u32>,
+    /// Bytes of all objects of a link.
+    pub max_size: u64,
+    pub max_pages: usize,
+    /// So many links of an account at once.
+    pub max_links: usize,
 }
 
 /// How a password becomes keys. The server keeps it for the next device.
@@ -263,6 +281,47 @@ pub struct Changes {
     /// Of the whole account. It only fits when there is no `more`.
     pub digest: Digest,
     pub more: bool,
+}
+
+/// A copy of a note for everybody who has the link. It takes the place of the one before.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PutLink {
+    /// When it is deleted, the link ends.
+    pub note: Uuid,
+    pub days: u32,
+    pub parts: Vec<LinkPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LinkPart {
+    pub part: Uuid,
+    pub rev: Uuid,
+    pub body: Vec<Hash>,
+    /// Only the server needs it, and does not tell it to others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Hash>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkUntil {
+    pub until: i64,
+}
+
+/// A link of the account that has not ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkInfo {
+    pub link: Uuid,
+    pub note: Uuid,
+    /// When its content was sent.
+    pub at: i64,
+    pub until: i64,
+}
+
+/// What somebody without an account gets.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Shared {
+    pub parts: Vec<LinkPart>,
+    pub until: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -120,20 +120,20 @@ End-to-end encryption (**recommended**):
 - **Recovery**: a forgotten password needs the recovery code. Without it, the cloud copy is lost for good. Notes on any computer remain, because FreeInk is local first.
 - **Web**: possible, but weaker, and we must say so. The browser gets its program from the server again with every visit. So **whoever controls that server, or breaks into it, can serve a page that sends the password and all keys away**, to one user only and without a trace. For that user, encryption then protects against a stolen disk or backup, but not against the operator. The desktop app does not have this problem: its updates are signed and do not come from the cloud server. An installed phone app is like the desktop app.
 - **Search**: no loss today, the app only searches its own list. Server-side handwriting search is ruled out.
-- **Sharing**: a private note has a derived key that cannot be changed, so it is never given away. A note that gets shared gets a **random key** first, and its newest pages are sent again under it. The key goes to the other person's public key, or behind `#` in a link. To take access away, the note gets another random key, and its newest pages are sent once more. The person keeps what they could read before, old versions included, and cannot read later ones. The random keys of a note are kept in the owner's encrypted data with a number, and an object of such a note says which number it needs. That is a new algorithm byte, not a new format.
+- **Sharing**: the derived key of a note cannot be changed, so it is never given away. A link has a key of its own, and a copy of the newest pages that is encrypted with it: section 16. Writing together with another person would need a random key for the note, which goes to the public key of that person and is replaced to take access away. That is a new algorithm byte, not a new format, and not built.
 - **Collaboration**: the server relays messages it cannot read, and clients do the compaction.
 - **Deduplication**: only within one account. The key of a file comes from its content **and the account key**, so nobody can tell whether two people have the same file. A key made of the content alone is rejected, because it reveals who has a known file.
 - **Resumable uploads** work: encrypting the same content for the same place gives the same bytes, also on another device and after a crash.
 
 Scheme:
-- One random account key. The key of each note is derived from it and the note id, and the key of each file from it and the hash of the content. No other key has to be stored or can get lost.
+- One random account key. The key of each note is derived from it and the note id, that of each link from it and the link id, and the key of each file from it and the hash of the content. No other key has to be stored or can get lost.
 - Password → Argon2id (64 MiB, 3 passes) → one half signs in, the other unlocks the account key. The server never sees the password.
 - The recovery code unlocks the same key. Changing the password re-encrypts one key, not the notes.
 - XChaCha20-Poly1305 from RustCrypto. The crate had an NCC audit in 2020; the X variant was not named in its scope.
 - Note, part and revision id are authenticated, so the server cannot swap pages. An algorithm byte allows later change.
 - Pages are compressed before encryption.
 
-The server still sees: user name, IP address, device names, number and size of notes and pages, which part changed and when.
+The server still sees: user name, IP address, device names, number and size of notes and pages, which part changed and when. Of a link it also sees which note it belongs to, until when it lives, how often and from which addresses it is opened. It stores and logs none of the last two.
 
 ## 6. Threats and limits
 
@@ -442,3 +442,44 @@ The sections above are up to date. These are the places where they differ from w
 - Section 14 had the next steps of 2026-12-26. They are done, and it lists the known limits now.
 - Section 8: a backup takes fewer versions than the server has, and a server never writes over the backup of another one.
 - Section 6: there is an admin page. The plan had only commands.
+- Section 5: a link has a derived key and a copy, instead of a random key for the note itself (section 16).
+
+## 16. Links to a copy
+
+Approved on 2026-12-29. A user gives a note to somebody who has no account. It opens in the app as a new note of that person.
+
+What must stay true:
+- The server cannot read a shared note. The key is behind the `#` of the link.
+- A link opens its copy and nothing else: no other note, nothing written later, no earlier version, no folder, no name of the owner.
+- Ending works at once, also behind a proxy: every answer says `no-store`.
+- What was ended does not come back, neither with a request that was late nor with a backup.
+- What a link needs stays as long as it lives, and not longer. It never touches a note or its history.
+
+Why it is built this way:
+- **A copy, not the note.** With the key of the note, a link would open all versions for ever. The copy costs the space of the pages once more. The files are not copied, because each has a key of its own in the pages.
+- **The link key is derived from the account key and the link id.** So every device can show the address of every link, and nothing has to be synced or stored for that.
+- **Sending again costs only what changed.** The revision of a part comes from the link key and its content, so the same page gives the same object. Whoever has the link and looks twice can see which pages changed.
+- **Every link ends**, after 7, 30 or 90 days. A forgotten link would otherwise stay open for ever.
+- **An ended link leaves its id behind**, the last 1000 of an account. This is what stops a request that was on its way. They need 100 bytes each.
+- **No links in backups that are restored.** `restore` and `repair` delete them all, because somebody may have ended one since. The owner can make new ones. `repair` could keep them if only an object is lost, but it cannot tell that from an old copy of the disk.
+- **Links have limits of their own**, by address and by link, and 5 GiB a day for the links of one account. A stranger who downloads never takes a turn or a request of the owner. The 5 GiB are counted in memory, so a restart begins a new day.
+- **The page at `/s`** tells people without FreeInk what to do. It is the only thing that a browser needs from here, asks the server for nothing, and may not by its policy. It does not know whether the link still works, because asking would tell the server who is there before FreeInk does. Whoever controls the server can change this page to read the key. That is the weakness of every page in a browser (section 5). Pasting the link into the app does not load the page.
+- **`FREEINK_LINKS=off`** answers like a server that has never heard of links. Turning it on again brings back those whose time is not over.
+
+Measured on this Mac, client and server in one release build, with a note of 200 pages with 300 strokes each (273 KB of JSON a page) and one with a PDF of 50 MB that is on the server already:
+
+| | 200 pages | PDF of 50 MB |
+|---|---|---|
+| Share | 2.3 s, 216 requests | under 0.01 s, 4 requests |
+| The same with 50 ms for each request | 15 s | 0.2 s |
+| Share again without a change | 2.2 s, 15 requests | under 0.01 s, 2 requests |
+| Open | 0.4 s, 202 requests | 0.07 s, 10 requests |
+| The same with 50 ms for each request | 13 s | 0.7 s |
+
+Eight downloads at once, without a pause, got 5 GB in 4 s and nothing after that. Another account wrote 150 times meanwhile: 95 % of its pushes took less than 1.7 ms, as without the downloads (2.5 ms). A real line is slower than that and can be full, which this does not show.
+
+Known limits:
+- Two devices that send another copy to the same link at the same time: the one that arrives last counts.
+- Who opens the link while another copy arrives begins again, once.
+- A note that never reached the server has no deletion there, so the app has to end its links.
+- The server cannot tell what is shared. An administrator who gets a complaint ends the link by its id, without its key.

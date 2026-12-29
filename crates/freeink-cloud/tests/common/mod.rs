@@ -111,6 +111,14 @@ impl Server {
         })
     }
 
+    /// A header of an answer.
+    pub fn header(&self, path: &str, name: &str) -> Option<String> {
+        let request = axum::http::Request::get(path).body(Body::empty()).unwrap();
+        let answer = self.runtime.block_on(self.app.clone().oneshot(request));
+        let value = answer.unwrap().headers().get(name).cloned();
+        value.map(|value| value.to_str().unwrap().into())
+    }
+
     /// Sends a request whose body never ends.
     pub fn hang(&self, method: &str, path: &str, token: &str) {
         let begin = stream::iter([Ok::<_, std::io::Error>("begin")]);

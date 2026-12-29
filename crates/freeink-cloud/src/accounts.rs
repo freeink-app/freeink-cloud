@@ -92,6 +92,8 @@ pub struct Row {
     pub devices: u32,
     /// When a device last asked, in steps of a day.
     pub used: Option<i64>,
+    /// Notes that are open to everybody who has the link.
+    pub links: u32,
 }
 
 /// Bytes that the accounts may take together, with those that are still invited, and bytes that
@@ -133,17 +135,19 @@ impl Cloud {
     pub fn accounts(&self) -> Result<Vec<Row>, Fault> {
         self.db.read(|tx| {
             let mut all = tx.prepare(
-                "SELECT user, bytes, coalesce(quota, ?1), count(sessions.id), max(used)
+                "SELECT user, bytes, coalesce(quota, ?1), count(sessions.id), max(used),
+                    (SELECT count(*) FROM links WHERE links.account = accounts.id AND until > ?2)
                  FROM accounts LEFT JOIN sessions ON account = accounts.id
                  GROUP BY accounts.id ORDER BY user",
             )?;
-            let all = all.query_map([self.config.quota], |r| {
+            let all = all.query_map(params![self.config.quota, now()], |r| {
                 Ok(Row {
                     user: r.get(0)?,
                     bytes: r.get(1)?,
                     quota: r.get(2)?,
                     devices: r.get(3)?,
                     used: r.get(4)?,
+                    links: r.get(5)?,
                 })
             })?;
             Ok(all.collect::<Result<_, _>>()?)

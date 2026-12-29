@@ -555,7 +555,7 @@ fn learn(record: &Record, parts: &[Revision]) -> Change {
     change
 }
 
-pub(super) fn set_page_ids(manifest: &mut Value, pages: &[Uuid]) {
+pub(crate) fn set_page_ids(manifest: &mut Value, pages: &[Uuid]) {
     if let Some(fields) = manifest.as_object_mut() {
         let ids = pages.iter().map(|p| Value::String(p.to_string()));
         fields.insert("pages".into(), Value::Array(ids.collect()));

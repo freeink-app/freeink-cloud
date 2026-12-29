@@ -1,11 +1,12 @@
 //! How often somebody may ask. In memory: a restart forgets it, which does no harm.
 
-use crate::Fault;
+use crate::{DAY, Fault};
 use freeink_sync::wire::Problem;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Who {
@@ -18,6 +19,10 @@ pub enum Who {
     Account(i64),
     /// A device that is signed in, but has to prove more. It may be stolen.
     Proof(i64),
+    /// Somebody who opens links, or a whole class behind one address.
+    Visitor(IpAddr),
+    /// All who open this link.
+    Link(Uuid),
 }
 
 impl Who {
@@ -27,7 +32,9 @@ impl Who {
             Self::Address(_) => (30.0, 0.2),
             Self::User(_) => (30.0, 0.02),
             Self::Guess(..) | Self::Proof(_) => (10.0, 0.003),
-            Self::Account(_) => (3000.0, 50.0),
+            // A note with 200 pages takes 201 requests.
+            Self::Account(_) | Self::Visitor(_) => (3000.0, 50.0),
+            Self::Link(_) => (20_000.0, 100.0),
         }
     }
 }
@@ -41,13 +48,15 @@ pub fn network(ip: IpAddr) -> IpAddr {
 }
 
 /// So many requests one account may have at once, those that wait for news among them. A body or an
-/// answer may take 2 MB each.
+/// answer may take 2 MB each. The same for an address that opens links.
 pub const AT_ONCE: usize = 40;
+/// So many bytes all links of an account may send in a day. This is no place for free downloads.
+pub const MOST_SENT: u64 = 5 << 30;
 
-/// A request of an account that is not over yet.
+/// A request that is not over yet.
 pub struct Busy {
-    all: Arc<Mutex<HashMap<i64, AtOnce>>>,
-    account: i64,
+    all: Arc<Mutex<HashMap<Who, AtOnce>>>,
+    who: Who,
     pub turn: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -60,10 +69,10 @@ struct AtOnce {
 impl Drop for Busy {
     fn drop(&mut self) {
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(of_account) = all.get_mut(&self.account) {
-            of_account.count -= 1;
-            if of_account.count == 0 {
-                all.remove(&self.account);
+        if let Some(of_it) = all.get_mut(&self.who) {
+            of_it.count -= 1;
+            if of_it.count == 0 {
+                all.remove(&self.who);
             }
         }
     }
@@ -74,7 +83,9 @@ pub struct Limits {
     /// For tests, which are faster than any user.
     pub off: bool,
     left: Mutex<HashMap<Who, (f64, Instant)>>,
-    busy: Arc<Mutex<HashMap<i64, AtOnce>>>,
+    busy: Arc<Mutex<HashMap<Who, AtOnce>>>,
+    /// The day, and what the links of each account sent on it.
+    sent: Mutex<(i64, HashMap<i64, u64>)>,
 }
 
 const TOO_MANY: Fault = Fault::Say(
@@ -87,18 +98,32 @@ impl Limits {
         self.check_at(who, Instant::now())
     }
 
-    pub fn begin(&self, account: i64) -> Result<Busy, Fault> {
+    pub fn begin(&self, who: Who) -> Result<Busy, Fault> {
         let mut all = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        let of_account = all.entry(account).or_default();
-        if of_account.count >= AT_ONCE {
+        let of_it = all.entry(who.clone()).or_default();
+        if of_it.count >= AT_ONCE {
             return Err(TOO_MANY);
         }
-        of_account.count += 1;
+        of_it.count += 1;
         Ok(Busy {
             all: self.busy.clone(),
-            account,
-            turn: of_account.turn.clone(),
+            who,
+            turn: of_it.turn.clone(),
         })
+    }
+
+    /// Counts what the links of an account send. Refuses more once it is too much for a day.
+    pub fn send(&self, account: i64, bytes: u64, now: i64) -> Result<(), Fault> {
+        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        if sent.0 != now / DAY {
+            *sent = (now / DAY, HashMap::new());
+        }
+        let sent = sent.1.entry(account).or_default();
+        if *sent >= MOST_SENT {
+            return Err(TOO_MANY);
+        }
+        *sent += bytes;
+        Ok(())
     }
 
     fn check_at(&self, who: Who, now: Instant) -> Result<(), Fault> {
@@ -144,5 +169,15 @@ mod tests {
         let later = now + Duration::from_secs(6);
         limits.check_at(ip("2001:db8::2"), later).unwrap();
         assert!(limits.check_at(ip("2001:db8::2"), later).is_err());
+    }
+
+    #[test]
+    fn links_send_only_so_much_in_a_day() {
+        let limits = Limits::default();
+        limits.send(1, MOST_SENT - 1, 0).unwrap();
+        limits.send(1, 10, DAY - 1).unwrap(); // the last piece may go over it
+        assert!(limits.send(1, 0, DAY - 1).is_err());
+        limits.send(2, 1, DAY - 1).unwrap();
+        limits.send(1, 1, DAY).unwrap();
     }
 }

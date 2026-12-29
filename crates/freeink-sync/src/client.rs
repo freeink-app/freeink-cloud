@@ -4,8 +4,9 @@
 //! step. So `sync` may end anywhere, with an error or with the program, and the next one goes on.
 
 pub mod history;
-mod pull;
+pub(crate) mod pull;
 mod push;
+mod share;
 
 use crate::Error;
 use crate::api::{Api, Http};
@@ -280,7 +281,7 @@ impl<L: Library, H: Http> Client<'_, L, H> {
     }
 }
 
-fn page_ids(manifest: &Value) -> Vec<Uuid> {
+pub(crate) fn page_ids(manifest: &Value) -> Vec<Uuid> {
     let pages = manifest.get("pages").and_then(Value::as_array);
     let ids = pages.into_iter().flatten().filter_map(Value::as_str);
     ids.filter_map(|id| id.parse().ok()).collect()

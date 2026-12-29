@@ -115,6 +115,7 @@ freeink-cloud uninvite <invitation>  # thu hồi mã mời bằng mã đầy đ�
 freeink-cloud accounts               # xem danh sách tài khoản, dung lượng dùng và tổng quota
 freeink-cloud quota <user> <MB>      # đổi dung lượng tối đa cho một tài khoản
 freeink-cloud delete <user>          # xóa tài khoản và toàn bộ ghi chú trên máy chủ
+freeink-cloud unlink <link>          # gỡ một liên kết chia sẻ
 ```
 
 Với Docker, thêm `docker compose exec server` vào trước mỗi lệnh. Các lệnh này chạy được ngay cả khi máy chủ đang hoạt động.
@@ -125,9 +126,18 @@ Máy chủ không lưu thông tin mã mời được tạo cho ai. Nếu muốn 
 
 Tài khoản đầy dung lượng vẫn dùng bình thường trên thiết bị, các thay đổi mới nằm chờ cho đến khi có thêm chỗ trống (khi phiên bản cũ hoặc ghi chú đã xóa hết hạn lưu trữ). Ứng dụng khách cũng có thể xóa hẳn phiên bản cũ ngay lập tức, dù hiện tại ứng dụng FreeInk chưa có nút đó. Ghi chú Word tốn nhiều chỗ nhất vì mỗi lần lưu phiên bản mới đều gửi lại toàn bộ nội dung văn bản. Hình ảnh chỉ gửi một lần (trừ file dưới 1 MB được gửi nguyên khối), nên các phiên bản nặng sẽ được giữ trong thời gian ngắn hơn. Mức sử dụng tính theo dung lượng thực trên đĩa: tối thiểu 4 KB cho mỗi tệp và 160 byte cho mỗi dòng trong cơ sở dữ liệu.
 
+### Liên kết chia sẻ
+
+Người dùng có thể chia sẻ một bản sao của ghi chú bằng liên kết. Ai có liên kết đều mở được trong 7, 30 hoặc 90 ngày mà không cần tài khoản. Khóa giải mã nằm ở phần sau dấu `#`, phần này không bao giờ được gửi tới máy chủ, nên bạn cũng không đọc được ghi chú đã chia sẻ. Trang `/s` hướng dẫn người nhận cách mở liên kết bằng FreeInk.
+
+- **Nếu có người khiếu nại về một liên kết**, hãy gỡ nó bằng `freeink-cloud unlink <link>` hoặc trên trang quản trị. Dùng 32 chữ và số nằm giữa dấu `#` và dấu chấm. **Đừng lưu phần sau dấu chấm: đó là khóa để đọc ghi chú.** Ai đã mở trước đó vẫn giữ bản sao của họ.
+- Bản chia sẻ tính vào quota của người chia sẻ. Mỗi tài khoản có tối đa 50 liên kết, mỗi liên kết tối đa 200 MB, và tất cả liên kết của một tài khoản gửi đi tối đa 5 GB mỗi ngày.
+- Đặt `FREEINK_LINKS=off` để tắt tính năng này, kể cả các liên kết đang có.
+- **Sau khi chạy `restore` hoặc `repair`, mọi liên kết đều mất**, vì chủ ghi chú có thể đã gỡ một liên kết trong thời gian đó. Người dùng cần tạo liên kết mới.
+
 ### Trang quản trị web (`/admin`)
 
-Trang này cho phép bạn xem trực tiếp trên trình duyệt: trạng thái máy chủ, bản sao lưu gần nhất, danh sách tài khoản và dung lượng, mã mời và thống kê yêu cầu. Bạn cũng có thể tạo mã mời, đổi quota và xóa tài khoản ngay trên đó. Trang không bao giờ hiển thị nội dung ghi chú vì máy chủ không thể đọc được.
+Trang này cho phép bạn xem trực tiếp trên trình duyệt: trạng thái máy chủ, bản sao lưu gần nhất, danh sách tài khoản và dung lượng, mã mời và thống kê yêu cầu. Bạn cũng có thể tạo mã mời, đổi quota, gỡ liên kết chia sẻ và xóa tài khoản ngay trên đó. Trang không bao giờ hiển thị nội dung ghi chú vì máy chủ không thể đọc được.
 
 Trang này mặc định **tắt hoàn toàn** (trả về 404 như mọi đường dẫn không tồn tại) cho đến khi bạn tạo mật khẩu:
 
@@ -152,6 +162,7 @@ Mọi thiết lập đều dùng biến môi trường. Xem mẫu tại [.env.ex
 | `FREEINK_BIND` | `127.0.0.1:8080` | Địa chỉ lắng nghe |
 | `FREEINK_REGISTRATION` | `invite` | `invite`, `open` hoặc `closed` |
 | `FREEINK_QUOTA_MB` | 2048 | Dung lượng tối đa mỗi tài khoản (gồm cả lịch sử) |
+| `FREEINK_LINKS` | `on` | Đặt `off` để tắt liên kết chia sẻ |
 | `FREEINK_BEHIND_PROXY` | 0 | Đặt `1` nếu chạy sau reverse proxy cung cấp IP người dùng |
 | `FREEINK_KEEP_ALL_HOURS` | 24 | Thời gian giữ 1 bản mỗi 5 phút (trong giờ đầu giữ mọi bản bị thay thế; trước 0.3.0 giữ toàn bộ trong suốt khoảng này) |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | Thời gian giữ 1 bản mỗi giờ |
@@ -213,7 +224,7 @@ docker compose --profile tls up -d
 
 Mặc định lệnh sẽ khôi phục bản mới nhất. Dùng `restore <place> db/<time>.db` nếu muốn lấy bản cũ hơn. Nếu quá trình bị gián đoạn, chỉ cần chạy lại với cùng đích đến — các tệp đã tải sẽ được kiểm tra trước khi dùng lại (với S3 sẽ đọc toàn bộ tệp).
 
-Sau khi khôi phục, mọi thiết bị cần đăng nhập lại. Chúng sẽ tự nhận ra máy chủ vừa được khôi phục từ bản sao lưu và gửi lại những gì còn thiếu trên máy chủ. Chỉ những ghi chú không còn trên bất kỳ thiết bị nào mới có thể mất. Nếu bản sao lưu thiếu tệp, lệnh sẽ báo số lượng và khôi phục toàn bộ phần còn lại.
+Sau khi khôi phục, mọi thiết bị cần đăng nhập lại và mọi liên kết chia sẻ đều mất. Chúng sẽ tự nhận ra máy chủ vừa được khôi phục từ bản sao lưu và gửi lại những gì còn thiếu trên máy chủ. Chỉ những ghi chú không còn trên bất kỳ thiết bị nào mới có thể mất. Nếu bản sao lưu thiếu tệp, lệnh sẽ báo số lượng và khôi phục toàn bộ phần còn lại.
 
 **Tuyệt đối không bật lại máy chủ trực tiếp trên thư mục dữ liệu cũ** (như snapshot ổ cứng). Thiết bị sẽ không biết dữ liệu đã bị quay ngược và có thể hiểu nhầm trang cũ là trang mới. Nếu không còn cách nào khác ngoài snapshot, hãy tắt máy chủ và chạy `freeink-cloud repair` trước khi bật lại. Lệnh `repair` cũng dùng khi có tệp bị mất mà bản sao lưu không có — thiết bị sẽ so sánh lại toàn bộ và gửi lên phần còn lưu.
 
@@ -244,7 +255,7 @@ docker compose --profile tls up -d --wait
 
 Nếu bản mới cần nâng cấp cấu trúc database, máy chủ sẽ tự lưu bản sao `before-migration-<number>.db` trong thư mục dữ liệu trước. Các phiên bản FreeInk cũ vẫn tương thích với máy chủ mới ít nhất 12 tháng.
 
-Cách quay lại bản cũ: tắt máy chủ, dời `freeink-cloud.db`, `freeink-cloud.db-wal` và `freeink-cloud.db-shm` sang chỗ khác, đổi tên bản sao thành `freeink-cloud.db`, chạy `git checkout v<số-phiên-bản-cũ>` rồi chạy lại lệnh `docker compose`. Thiết bị sẽ tự gửi lại những thay đổi phát sinh sau bản sao đó.
+Cách quay lại bản cũ: tắt máy chủ, dời `freeink-cloud.db`, `freeink-cloud.db-wal` và `freeink-cloud.db-shm` sang chỗ khác, đổi tên bản sao thành `freeink-cloud.db`, chạy `git checkout v<số-phiên-bản-cũ>` rồi chạy lại lệnh `docker compose`. Thiết bị sẽ tự gửi lại những thay đổi phát sinh sau bản sao đó. Những gì chỉ máy chủ có sẽ mất: phiên bản cũ trong khoảng thời gian đó, phiên đăng nhập của thiết bị mới và mọi liên kết chia sẻ.
 
 ## Theo dõi và cảnh báo
 
@@ -256,6 +267,6 @@ Cách quay lại bản cũ: tắt máy chủ, dời `freeink-cloud.db`, `freeink
 
 ## Dữ liệu bạn có thể thấy và cần bảo vệ
 
-Quản trị viên có thể thấy tên đăng nhập, tên thiết bị, số lượng ghi chú và trang, dung lượng và thời điểm thay đổi. Bạn không thể thấy tiêu đề, văn bản, nét viết hay tệp đính kèm. Người chiếm được ổ đĩa cũng chỉ thấy các siêu dữ liệu này, nhưng tùy quy định pháp luật nơi bạn sống, chúng vẫn có thể được coi là dữ liệu cá nhân.
+Quản trị viên có thể thấy tên đăng nhập, tên thiết bị, số lượng ghi chú và trang, dung lượng, thời điểm thay đổi và ghi chú nào đang được chia sẻ bằng liên kết. Bạn không thể thấy tiêu đề, văn bản, nét viết hay tệp đính kèm. Người chiếm được ổ đĩa cũng chỉ thấy các siêu dữ liệu này, nhưng tùy quy định pháp luật nơi bạn sống, chúng vẫn có thể được coi là dữ liệu cá nhân.
 
 Mỗi thư mục dữ liệu chỉ chạy được một tiến trình máy chủ tại một thời điểm (tiến trình thứ hai sẽ từ chối khởi động). Không hỗ trợ chạy nhiều instance cùng dùng một thư mục. Xem số liệu đo đạc tại [DESIGN.md](DESIGN.md) — một máy chủ đủ phục vụ hàng nghìn người dùng.

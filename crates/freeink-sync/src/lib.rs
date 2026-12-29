@@ -9,6 +9,7 @@ pub mod content;
 pub mod crypto;
 pub mod files;
 pub mod merge;
+pub mod share;
 pub mod wire;
 
 use wire::{Failure, Problem};

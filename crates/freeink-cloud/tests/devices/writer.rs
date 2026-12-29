@@ -2,7 +2,7 @@
 
 use crate::World;
 use crate::common::Random;
-use crate::common::library::{Note, Program, Shared, page_ids};
+use crate::common::library::{Note, Program, Shared, large_word_file, page_ids};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use freeink_sync::content::{Reader, give_ids, page_ids as page_ids_of};
 use freeink_sync::crypto::Key;
@@ -50,24 +50,6 @@ fn new_page(world: &World, random: &mut Random, old: bool) -> Value {
         .map(|_| new_item(world, random, old))
         .collect();
     json!({"width": 800, "paper": world.stamp(), "items": items})
-}
-
-/// As much of a ZIP as a client looks at. Each letter is a picture.
-pub fn large_word_file(text: String, pictures: &str) -> Vec<u8> {
-    let number = |n: usize| (n as u32).to_le_bytes();
-    let pictures = pictures.bytes().map(|letter| vec![letter; 550_000]);
-    let (mut file, mut list) = (Vec::new(), Vec::new());
-    for entry in std::iter::once(text.into_bytes()).chain(pictures) {
-        list.extend([b"PK\x01\x02", &[0; 38][..], &number(file.len())].concat());
-        file.extend(entry);
-    }
-    let sizes = [number(list.len()), number(file.len())].concat();
-    [
-        file,
-        list,
-        [b"PK\x05\x06", &[0; 8][..], &sizes, &[0; 2]].concat(),
-    ]
-    .concat()
 }
 
 /// An eraser goes across a line, as in FreeInk: the first piece keeps the id.

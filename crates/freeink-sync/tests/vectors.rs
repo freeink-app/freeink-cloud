@@ -4,6 +4,7 @@
 use freeink_sync::content::{Common, Part, Reader, content_hash, give_ids, page_ids};
 use freeink_sync::crypto::{Key, PIECE, password_key, recovery_key};
 use freeink_sync::merge;
+use freeink_sync::share::Address;
 use freeink_sync::wire::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -53,6 +54,20 @@ fn vectors_fit() {
         .collect();
     let content = Part::open(&objects, &note_key, note, id, rev).unwrap();
     assert_eq!(content, read(&part["content"]));
+
+    let shared = &all["link"];
+    let link = read(&shared["link"]);
+    let link_key = account.of_link(link);
+    assert_eq!(shared["key"], link_key.to_text());
+    let server = read::<String>(&shared["server"]);
+    let address = Address::new(&server, link, &account).unwrap();
+    assert_eq!(shared["address"], address.to_string());
+    assert_eq!(Address::read(&address.to_string()).unwrap(), address);
+    let [id, link_rev] = ["part", "rev"].map(|name| read(&shared[name]));
+    let objects = shared["objects"].as_array().unwrap();
+    let objects: Vec<_> = objects.iter().map(bytes).collect();
+    let content = Part::open(&objects, &link_key, link, id, link_rev).unwrap();
+    assert_eq!(content, read(&shared["content"]));
 
     let file = &all["file"];
     let content = bytes(&file["content"]);
@@ -186,6 +201,12 @@ fn messages_keep_their_form() {
     check::<Push>(&all, "Push");
     check::<Pushed>(&all, "Pushed");
     check::<Failure>(&all, "Failure");
+    check::<ServerInfo>(&all, "ServerInfo with links");
+    check::<LinkRules>(&all, "LinkRules");
+    check::<PutLink>(&all, "PutLink");
+    check::<LinkUntil>(&all, "LinkUntil");
+    check::<LinkInfo>(&all, "LinkInfo");
+    check::<Shared>(&all, "Shared");
     let problems: Vec<Problem> = read(&all["problems"]);
     assert_eq!(json!(problems), all["problems"]);
 }

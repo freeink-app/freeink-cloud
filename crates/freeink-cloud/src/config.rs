@@ -22,6 +22,8 @@ pub struct Config {
     pub backup_every: i64,
     pub backup_keep: i64,
     pub retention: Retention,
+    /// Whether users may share notes with everybody who has the link.
+    pub links: bool,
 }
 
 /// How long old revisions stay, in seconds since they were replaced.
@@ -92,6 +94,11 @@ impl Config {
             backup_every: number("FREEINK_BACKUP_HOURS", 24)?.max(1) * 60 * 60,
             backup_keep: number("FREEINK_BACKUP_KEEP_DAYS", 35)? * DAY,
             retention,
+            links: match get("FREEINK_LINKS").as_deref() {
+                None | Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(wrong("FREEINK_LINKS", other)),
+            },
             data,
         })
     }

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>A shared note · FreeInk</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="s/page.css">
+<script src="s/page.js" type="module"></script>
+
+<main>
+  <h1 id="title">Somebody shared a note with you</h1>
+  <p id="intro">You open it with FreeInk, a free notebook for Windows and Mac. You do not need an account.</p>
+  <p id="incomplete" role="alert" hidden></p>
+  <noscript><p>Copy the whole address of this page. Then open FreeInk, choose “Open a shared link” and paste it there.</p></noscript>
+  <ol id="steps" hidden>
+    <li>
+      <h2 id="copy-title"></h2>
+      <div class="row">
+        <input id="link" readonly>
+        <button id="copy" type="button"></button>
+      </div>
+      <p id="copied" role="status"></p>
+    </li>
+    <li>
+      <h2 id="open-title"></h2>
+      <p id="open-text"></p>
+    </li>
+    <li>
+      <h2 id="paste-title"></h2>
+      <p id="paste-text"></p>
+    </li>
+  </ol>
+  <p><a id="get" href="https://freeink.huythedev.com/" target="_blank" rel="noopener noreferrer">Get FreeInk for free</a></p>
+  <p id="note" class="soft">You get a copy of your own: nobody sees what you change in it. A link works only for some time. If FreeInk finds nothing, ask for a new link.</p>
+</main>
+</html>

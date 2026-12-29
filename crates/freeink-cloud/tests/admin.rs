@@ -26,8 +26,8 @@ fn the_admin_page_needs_its_own_password() {
     let server = Server::new(&folder);
     let ann = User::new(&server, "ann");
     let token = ann.api.token.clone().unwrap();
-    let all = ["state", "invite", "uninvite", "quota", "delete"];
-    let anything = json!({"user": "ann", "name": "", "mb": 1});
+    let all = ["state", "invite", "uninvite", "quota", "delete", "unlink"];
+    let anything = json!({"user": "ann", "name": "", "mb": 1, "link": Uuid::nil()});
 
     // Nobody can tell that there could be one.
     let is_off = || {

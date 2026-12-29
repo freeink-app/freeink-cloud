@@ -4,7 +4,7 @@ use crate::accounts::{Caller, SESSION, demand};
 use crate::config::Retention;
 use crate::objects::name;
 use crate::sync::{BLOCK, ROW};
-use crate::{Cloud, DAY, Fault, backup, now, repair};
+use crate::{Cloud, DAY, Fault, backup, links, now, repair};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::BTreeSet;
@@ -35,6 +35,7 @@ impl Cloud {
             })?;
         }
         self.when_due("thin", 10 * 60, now, || self.thin_recent(now))?;
+        self.when_due("links", 10 * 60, now, || self.clear_ended_links(now))?;
         let Some(place) = &self.config.backup_to else {
             return Ok(());
         };
@@ -98,6 +99,7 @@ impl Cloud {
     /// It goes on in small steps, and leaves half of the time to the requests.
     pub fn upkeep(&self, now: i64) -> Result<(), Fault> {
         self.clear_deleted_accounts()?;
+        self.clear_ended_links(now)?;
         let accounts: Vec<i64> = self.db.read(|tx| {
             let mut stmt = tx.prepare("SELECT id FROM accounts")?;
             let ids = stmt.query_map([], |r| r.get(0))?;
@@ -172,7 +174,9 @@ impl Cloud {
             let mut old = tx.prepare_cached(
                 "SELECT hash FROM objects WHERE account = ?1 AND added < ?2 AND NOT EXISTS
                     (SELECT 1 FROM revision_objects AS r
-                     WHERE r.account = objects.account AND r.hash = objects.hash)",
+                     WHERE r.account = objects.account AND r.hash = objects.hash)
+                 AND NOT EXISTS (SELECT 1 FROM link_objects AS l
+                     WHERE l.account = objects.account AND l.hash = objects.hash)",
             )?;
             let old = old.query_map([account, now - UNUSED], |r| Ok(Hash(r.get(0)?)))?;
             Ok(old.collect::<Result<Vec<_>, _>>()?)
@@ -205,6 +209,7 @@ impl Cloud {
                     all.insert(Hash(hash?));
                 }
                 keep_newest(tx, account, *note)?;
+                all.extend(links::end(tx, account, links::Which::Note(*note), now())?);
             }
             let unused = release(tx, account, all, now())?;
             count_bytes(tx, account)?;
@@ -343,6 +348,7 @@ pub fn count_bytes(tx: &Transaction, account: i64) -> Result<(), Fault> {
             (SELECT coalesce(sum(max(size, ?2)), 0) FROM objects WHERE account = ?1)
             + ?3 * (SELECT count(*) FROM revisions WHERE account = ?1)
             + ?3 * (SELECT count(*) FROM revision_objects WHERE account = ?1)
+            + ?3 * (SELECT count(*) FROM link_objects WHERE account = ?1)
          WHERE id = ?1";
     tx.execute(sql, params![account, BLOCK, ROW])?;
     Ok(())
@@ -389,9 +395,9 @@ pub fn forget_revisions(
     release(tx, account, objects, now)
 }
 
-/// Forgets those of these objects that no revision needs, and returns them. If a push that is on its
-/// way needs one, its client is asked to send it again.
-fn release(
+/// Forgets those of these objects that no revision or link needs, and returns them. If a push that
+/// is on its way needs one, its client is asked to send it again.
+pub fn release(
     tx: &Transaction,
     account: i64,
     objects: impl IntoIterator<Item = Hash>,
@@ -402,6 +408,7 @@ fn release(
         let mut delete = tx.prepare_cached(
             "DELETE FROM objects WHERE account = ?1 AND hash = ?2 AND NOT EXISTS
                 (SELECT 1 FROM revision_objects WHERE account = ?1 AND hash = ?2)
+             AND NOT EXISTS (SELECT 1 FROM link_objects WHERE account = ?1 AND hash = ?2)
              RETURNING size",
         )?;
         let size = delete.query_row(params![account, hash.0], |r| r.get::<_, i64>(0));

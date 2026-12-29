@@ -8,6 +8,7 @@ use freeink_sync::Error;
 use freeink_sync::api::{Api, Http, Request};
 use freeink_sync::client::Client;
 use freeink_sync::crypto::Key;
+use freeink_sync::share::{Address, Piece, open};
 use freeink_sync::wire::{MANIFEST, Problem};
 use serde_json::json;
 use std::io::{BufRead, BufReader, Read};
@@ -363,4 +364,64 @@ fn a_data_folder_that_is_an_old_copy_is_repaired() {
     let access = api.sign_in("ann", "geheim 1", "phone").unwrap();
     assert_eq!(sync(&mut other, &mut api, &access.key), Ok(None));
     assert_eq!(titles(&other), ["After", "Before"]);
+}
+
+/// `data-0.6.2` was made by the program that was released with this number.
+#[test]
+fn data_and_backups_of_an_earlier_version_are_taken_over() {
+    let place = Place::new();
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data-0.6.2");
+    let at = |name: &str| place.folder.0.join(name);
+    copy(&old.join("objects"), &at("data/objects"));
+    copy(&old.join("objects"), &at("backup/objects"));
+    std::fs::create_dir_all(at("backup/db")).unwrap();
+    let database = |path: &Path| rusqlite::Connection::open(path).unwrap();
+    for file in ["data/freeink-cloud.db", "backup/db/1798520978.db"] {
+        let sql = std::fs::read_to_string(old.join("freeink-cloud.sql")).unwrap();
+        database(&at(file)).execute_batch(&sql).unwrap();
+    }
+    let backup = at("backup").to_string_lossy().to_string();
+    place.done("restored", &["restore", &backup]);
+
+    for data in ["data", "restored"] {
+        let mut running = place.start(data);
+        let (mut library, mut api) = (Shared::default(), place.api());
+        let access = api.sign_in("ann", "geheim 1", "phone").unwrap();
+        assert_eq!(sync(&mut library, &mut api, &access.key), Ok(None));
+        assert_eq!(titles(&library), ["After", "Before"]);
+        assert_eq!(place.done(data, &["check"]), "Everything is there.");
+        let note = *library.0.borrow().notes.keys().next().unwrap();
+        let mut client = Client {
+            library: &mut library,
+            api: &mut api,
+            reader: &Program::default(),
+            key: &access.key,
+            program: "1",
+        };
+        let link = Uuid::new_v4();
+        client.share(note, link, 30, |_, _| ()).unwrap();
+        let address = Address::new(&place.api().http.0, link, &access.key).unwrap();
+        let mut pages = 0;
+        let count = |piece| {
+            pages += usize::from(matches!(piece, Piece::Page { .. }));
+            Ok(())
+        };
+        open(Connection(address.server.clone()), &address, count).unwrap();
+        assert_eq!(pages, 1);
+        assert_eq!(api.links().unwrap().len(), 1);
+        let id = link.simple().to_string();
+        assert_eq!(place.done(data, &["unlink", &id]), "Done.");
+        assert_eq!(place.run(data, &["unlink", &id]).status.code(), Some(1));
+        assert_eq!(api.links().unwrap(), []);
+        let log = running.kill();
+        assert!(log.contains("GET /v1/shared/{link}"), "{log}");
+        for secret in [&id, &link.to_string(), &access.key.of_link(link).to_text()] {
+            assert!(!log.contains(secret), "{secret} is in the log");
+        }
+    }
+    // The way back is the database as it was.
+    let before = database(&at("data/before-migration-1.db"));
+    let version = "PRAGMA user_version";
+    let version: i64 = before.query_row(version, [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 1);
 }

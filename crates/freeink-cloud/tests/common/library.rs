@@ -450,3 +450,21 @@ impl Reader for Program {
         Some(item)
     }
 }
+
+/// As much of a ZIP as a client looks at. Each letter is a picture.
+pub fn large_word_file(text: String, pictures: &str) -> Vec<u8> {
+    let number = |n: usize| (n as u32).to_le_bytes();
+    let pictures = pictures.bytes().map(|letter| vec![letter; 550_000]);
+    let (mut file, mut list) = (Vec::new(), Vec::new());
+    for entry in std::iter::once(text.into_bytes()).chain(pictures) {
+        list.extend([b"PK\x01\x02", &[0; 38][..], &number(file.len())].concat());
+        file.extend(entry);
+    }
+    let sizes = [number(list.len()), number(file.len())].concat();
+    [
+        file,
+        list,
+        [b"PK\x05\x06", &[0; 8][..], &sizes, &[0; 2]].concat(),
+    ]
+    .concat()
+}
