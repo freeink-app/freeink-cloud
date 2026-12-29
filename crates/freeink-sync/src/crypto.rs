@@ -80,9 +80,10 @@ impl Key {
         self.derive("freeink link 1", link.as_bytes())
     }
 
-    /// Of the key of a link: the revision for a part with this content. A page that stays the same
+    /// Of the key of a link: the revision for a part with this content, which is its JSON with
+    /// `modified` = 0. A page that stays the same
     /// is not sent again, and an interrupted upload goes on.
-    pub(crate) fn revision(&self, part: Uuid, content: &[u8]) -> Uuid {
+    pub fn revision(&self, part: Uuid, content: &[u8]) -> Uuid {
         let data = [&part.as_bytes()[..], &Hash::of(content).0].concat();
         self.derive("freeink revision 1", &data).to_id()
     }

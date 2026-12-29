@@ -23,9 +23,19 @@
 			Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
 			X-Content-Type-Options nosniff
 			Referrer-Policy no-referrer
-			Cache-Control no-store
 		}
 		root /srv
+		# The name of this folder is the hash of its files, so they never change.
+		@kept {
+			path_regexp ^/app/[0-9a-f]{64}/.
+			file
+		}
+		@fresh not {
+			path_regexp ^/app/[0-9a-f]{64}/.
+			file
+		}
+		header @kept Cache-Control "public, max-age=31536000, immutable"
+		header @fresh Cache-Control no-store
 		file_server {
 			hide .*
 			disable_canonical_uris
