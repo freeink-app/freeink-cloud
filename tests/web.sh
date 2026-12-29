@@ -52,6 +52,7 @@ page /app/one/app.js 200 one
 
 # The rest is still that of the server.
 ask /v1/server 200 '"protocol"'
+ask /v1/server 200 "cache-control: no-store"
 ask /s 200 "s/page.js"
 ask /admin 404
 ask /application 404

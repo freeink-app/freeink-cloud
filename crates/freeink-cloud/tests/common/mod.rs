@@ -105,6 +105,8 @@ impl Server {
         self.runtime.block_on(async {
             let answer = self.app.clone().oneshot(request).await.unwrap();
             let status = answer.status().as_u16();
+            let kept = answer.headers().get("cache-control");
+            assert_eq!(kept.unwrap(), "no-store", "a browser keeps {method} {path}");
             // An error while reading is what a client sees as a lost connection.
             let body = answer.into_body().collect().await;
             body.map_or((0, Vec::new()), |body| (status, body.to_bytes().to_vec()))

@@ -63,7 +63,6 @@ pub(super) fn safe(mut response: Response, policy: &'static str) -> Response {
     };
     let headers = response.headers_mut();
     add(headers, header::CONTENT_SECURITY_POLICY, policy);
-    add(headers, header::CACHE_CONTROL, "no-store");
     add(headers, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     add(headers, header::REFERRER_POLICY, "no-referrer");
     response
