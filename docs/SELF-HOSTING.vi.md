@@ -152,6 +152,25 @@ Sau khi bật, truy cập `https://<tên-miền-của-bạn>/admin` mà không c
 
 Nếu muốn thêm một lớp bảo vệ, bạn có thể đặt xác thực ở reverse proxy cho đường dẫn `/admin` (ví dụ Cloudflare Access) hoặc chặn hẳn truy cập từ internet vào đường dẫn đó.
 
+### Bản web
+
+[FreeInk trong trình duyệt](https://github.com/freeink-app/freeink-web) là phần tùy chọn và đang thử nghiệm. Caddy phục vụ bản này ở `https://<tên-miền>/app/` từ thư mục `web` cạnh `compose.yaml`. Khi thư mục đó trống, `/app/` trả về 404.
+
+**Ai sửa được các tệp này thì đọc được mật khẩu và ghi chú của mọi người đăng nhập ở đó.** Ứng dụng trên máy tính không có điểm yếu này. Chỉ dùng tệp nén có SHA-256 khớp với giá trị mà nhóm phát triển công bố, và chỉ dùng qua HTTPS.
+
+Mỗi bản phát hành là một tệp nén gồm `index.html` và một thư mục đặt tên theo mã hash. Cài hoặc nâng cấp không cần khởi động lại; chép thư mục trước để không ai nhận trang thiếu tệp:
+
+```sh
+cd /opt/freeink-cloud
+sha256sum freeink-web-<id>.tar.gz
+tar -xzf freeink-web-<id>.tar.gz -C web --exclude index.html
+tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/index.html
+```
+
+- **Để quay lại bản cũ**, chạy lại dòng cuối với tệp nén trước đó. Giữ thư mục của bản trước trong `web` vì các tab đang mở vẫn cần. Vài ngày sau có thể xóa những thư mục cũ hơn.
+- **Để tắt**, xóa `web/index.html`. Các tab đang mở vẫn chạy cho đến khi đóng.
+- Nếu dùng reverse proxy riêng, hãy chép phần `/app` trong [Caddyfile](../Caddyfile), hoặc dùng [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` và `/v1` phải cùng một địa chỉ, và không thứ gì ở giữa được lưu cache, sửa hay chèn script vào các trang này.
+
 ## Cấu hình
 
 Mọi thiết lập đều dùng biến môi trường. Xem mẫu tại [.env.example](../.env.example).

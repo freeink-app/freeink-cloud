@@ -152,6 +152,25 @@ Once enabled, open `https://<your-domain>/admin`—no restart needed.
 
 For an extra layer of protection, you can gate `/admin` at your reverse proxy (for example with Cloudflare Access) or block external access to that path entirely.
 
+### The web version
+
+[FreeInk in the browser](https://github.com/freeink-app/freeink-web) is optional and on trial. Caddy serves it at `https://<your-domain>/app/` from the folder `web` next to `compose.yaml`. While that folder is empty, `/app/` returns 404.
+
+**Whoever can change these files can read the passwords and notes of everybody who signs in there.** The desktop app does not have this weakness. Only use an archive whose SHA-256 you compared with the one its authors published, and only over HTTPS.
+
+A release is one archive with `index.html` and a folder named after its hash. Install or upgrade it without a restart, the folder first, so that nobody gets a page without its files:
+
+```sh
+cd /opt/freeink-cloud
+sha256sum freeink-web-<id>.tar.gz
+tar -xzf freeink-web-<id>.tar.gz -C web --exclude index.html
+tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/index.html
+```
+
+- **To go back**, repeat the last line with the previous archive. Keep the previous folder in `web`: open tabs still need it. Delete older ones after a few days.
+- **To turn it off**, delete `web/index.html`. Tabs that are open keep working until they are closed.
+- If you use your own reverse proxy, copy the part `/app` from the [Caddyfile](../Caddyfile), or use [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` and `/v1` must have the same address, and nothing on the way may cache, rewrite or add scripts to these pages.
+
 ## Settings
 
 All configuration uses environment variables. See [.env.example](../.env.example) for a template.

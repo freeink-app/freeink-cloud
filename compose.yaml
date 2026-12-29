@@ -45,6 +45,8 @@ services:
       - 443:443/udp
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The web version at /app/. Empty unless you put it there, see SELF-HOSTING.md.
+      - ./web:/srv/app:ro
       - caddy:/data
     depends_on:
       server:
