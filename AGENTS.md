@@ -12,6 +12,16 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is buil
 - Old clients keep working with a newer server. Clients keep the fields and items that they do not know.
 - Everybody can host it with the same code and without a service that costs money.
 
+## Keep the product small
+
+The server keeps encrypted notes in sync, with their history, backups and share links. It is not a platform for anything else.
+
+- Start from a real need of somebody who writes or hosts, and say which. Not because another service has it.
+- First fix or simplify what is there. Then build the smallest version. If a client can do it without the server, it belongs there.
+- Prefer a good default to a new setting, command or page. Hosting stays one command, and an update needs no manual steps if possible.
+- Count the cost for years: what is in the protocol or the database stays, and old clients, backups, administrators and two languages depend on it. If the cost is larger than the use, say so and suggest something smaller.
+- The owner decides what is added or taken away. Suggest ideas of your own instead of building them.
+
 ## Codebase maintainability
 
 - Prefer simplicity over cleverness. Reuse what is there before adding something new.
@@ -24,6 +34,17 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing code: it says what is buil
 - Explain a significant increase in code, dependencies or complexity.
 - Optimize only after measuring, and report the numbers before and after.
 - Maintainability is a core requirement. **The goal is less unnecessary complexity, not fewer lines of code.**
+
+## Clean up from time to time
+
+After a few releases, or when the owner asks, look over the whole repository. Do it as its own work, never inside a feature or a fix.
+
+- **Look first.** List what costs time or causes bugs, worst first, with the file and the reason. No finding is a good result, too. Small safe ones can be fixed at once, the owner decides about larger ones.
+- **Remove before you rearrange:** dead code, second copies, options and dependencies that nothing needs, and `shortcut:` comments whose limit is reached. Search the whole repository for uses first, also tests, scripts, workflows and names in text.
+- **Simplify** where the code is harder than its job. Split a file only if it does two jobs.
+- **Move code between modules or change the architecture** only for a problem that exists now, such as two places that must always change together. Taste, age and length alone are no reasons.
+- **Nothing changes for the user.** Protocol 1, old clients, released migrations, test vectors and backups keep working, even where the code for them looks unused here. If no test covers what you touch, write one first. Run the test with several devices on other seeds after a change to merging, syncing or a library, and measure when speed or memory could change.
+- One kind of change in each commit, and the documents with it. Say what became simpler. If nothing did, leave it as it was.
 
 ## Where things are
 
