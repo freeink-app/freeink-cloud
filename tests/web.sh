@@ -4,18 +4,22 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# Folders of real releases have such names.
+hash=$(printf '%064d' 1)
+
 # ask <path> <status> [<text in the headers or the body>]
 ask() {
 	answer=$(curl --insecure --silent --include --path-as-is "https://localhost$1" | tr -d '\r')
 	case $answer in "HTTP/2 $2"*) ;; *) echo "$1 is not $2: $answer"; exit 1 ;; esac
 	case $answer in *"${3-}"*) ;; *) echo "$1 without $3: $answer"; exit 1 ;; esac
 }
-# The same for a path below /app/, which always has the four headers.
+# The same for a path below /app/, which always has the four headers. Files of a release may be kept.
 page() {
 	ask "$@"
+	case "$1 $2" in "/app/$hash/"*" 200") keep="public, max-age=31536000, immutable" ;; *) keep=no-store ;; esac
 	for header in \
 		"content-security-policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'" \
-		"x-content-type-options: nosniff" "referrer-policy: no-referrer" "cache-control: no-store"; do
+		"x-content-type-options: nosniff" "referrer-policy: no-referrer" "cache-control: $keep"; do
 		ask "$1" "$2" "$header"
 	done
 }
@@ -26,10 +30,10 @@ page /app/ 404
 page /app/index.html 404
 ask /s 200 "s/page.js"
 
-put 'cd /web && mkdir one two && for id in one two; do
+put 'cd /web && mkdir one two '$hash' && for id in one two '$hash'; do
 	for file in app.js style.css cloud_bg.wasm; do echo "$id" > $id/$file; done
 	echo "page $id" > $id.new
-done && mv one.new index.html && mv two.new .next && echo secret > .hidden'
+done && mv one.new index.html && mv two.new .next && rm '$hash.new' && echo secret > .hidden'
 ask /app 302 "location: /app/"
 page /app/ 200 "page one"
 page /app/ 200 "content-type: text/html"
@@ -45,6 +49,11 @@ for path in /app/one /app/one/ /app/none /app/one/none.js /app/.hidden /app/.nex
 	esac
 done
 page /app/one/none.js 404
+page "/app/$hash/app.js" 200 "content-type: text/javascript"
+page "/app/$hash/cloud_bg.wasm" 200 "content-type: application/wasm"
+page "/app/$hash/none.js" 404
+page "/app/$hash/" 404
+page "/app/$hash" 404
 
 # A new release is there at once, and an old tab still finds its files.
 put 'mv /web/.next /web/index.html'
@@ -60,5 +69,5 @@ ask /s/page.js 200 "content-type: text/javascript"
 ask /admin 404
 ask /application 404
 ask /health/live 200
-put 'cd /web && rm -r one two index.html .hidden'
+put 'cd /web && rm -r one two '$hash' index.html .hidden'
 echo "The web version is served as it should be"

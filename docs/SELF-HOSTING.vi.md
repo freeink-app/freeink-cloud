@@ -169,7 +169,7 @@ tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/ind
 
 - **Để quay lại bản cũ**, chạy lại dòng cuối với tệp nén trước đó. Giữ thư mục của bản trước trong `web` vì các tab đang mở vẫn cần. Vài ngày sau có thể xóa những thư mục cũ hơn.
 - **Để tắt**, xóa `web/index.html`. Khi đó liên kết chia sẻ lại hiện trang `/s`. Các tab đang mở vẫn chạy cho đến khi đóng.
-- Nếu dùng reverse proxy riêng, hãy chép các phần `/app` và `/s` trong [Caddyfile](../Caddyfile), hoặc dùng [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` và `/v1` phải cùng một địa chỉ, và không thứ gì ở giữa được lưu cache, sửa hay chèn script vào các trang này.
+- Nếu dùng reverse proxy riêng, hãy chép các phần `/app` và `/s` trong [Caddyfile](../Caddyfile), hoặc dùng [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` và `/v1` phải cùng một địa chỉ, và không thứ gì ở giữa được sửa hay chèn script vào các trang này, hoặc lưu cache nhiều hơn mức `Cache-Control` cho phép: chỉ các tệp trong thư mục đặt tên theo mã hash, vì chúng không bao giờ đổi.
 
 ## Cấu hình
 

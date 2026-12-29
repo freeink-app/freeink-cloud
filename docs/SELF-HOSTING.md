@@ -169,7 +169,7 @@ tar -xzOf freeink-web-<id>.tar.gz index.html > web/.next && mv web/.next web/ind
 
 - **To go back**, repeat the last line with the previous archive. Keep the previous folder in `web`: open tabs still need it. Delete older ones after a few days.
 - **To turn it off**, delete `web/index.html`. Share links then show the page at `/s` again. Tabs that are open keep working until they are closed.
-- If you use your own reverse proxy, copy the parts for `/app` and `/s` from the [Caddyfile](../Caddyfile), or use [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` and `/v1` must have the same address, and nothing on the way may cache, rewrite or add scripts to these pages.
+- If you use your own reverse proxy, copy the parts for `/app` and `/s` from the [Caddyfile](../Caddyfile), or use [apache.conf](https://github.com/freeink-app/freeink-web/blob/main/docs/apache.conf). `/app/` and `/v1` must have the same address, and nothing on the way may rewrite these pages, add scripts, or keep more than their `Cache-Control` allows: only files in a folder named after its hash, which never change.
 
 ## Settings
 
