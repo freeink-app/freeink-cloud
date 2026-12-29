@@ -432,6 +432,7 @@ Whoever has the link can pass it on, with the key. Ending it does not take back 
 ## Clients in a browser
 
 - The page has to come from the same address as `/v1`, for example from the proxy in front of the server. The server sends no headers for other addresses (CORS), so a browser refuses them.
+- Every answer says `Cache-Control: no-store`, so that a browser writes nothing to its disk. Servers up to 0.7.0 say it only for errors, share links and `/admin`. Ask with `cache: "no-store"` for them.
 - Do the work in a Web Worker. There a request may wait for its answer, and the page stays fast.
 - Whoever serves the page can also serve one that sends the keys away. The encryption cannot protect against that, and the user should know it.
 

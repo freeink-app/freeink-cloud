@@ -12,9 +12,8 @@ use crate::objects::name;
 use crate::{Cloud, Fault, RESERVE, now};
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, State};
-use axum::http::{HeaderValue, header, request::Parts};
+use axum::http::{header, request::Parts};
 use axum::middleware;
-use axum::response::Response;
 use axum::routing::{get, put};
 use freeink_sync::wire::{Problem, PutLink};
 use std::net::IpAddr;
@@ -125,19 +124,12 @@ async fn find<T: Send + 'static>(
     found
 }
 
-/// A proxy that keeps an answer would go on when the link has ended.
-fn not_to_keep(mut response: Response) -> Response {
-    let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
-}
-
 async fn shared(State(cloud): App, visitor: Visitor, Path(link): Path<Uuid>) -> Answer {
     let (account, shared) = find(&cloud, visitor, link, move |c| c.shared(link)).await?;
     let answer = json(&shared);
     let size = axum::body::HttpBody::size_hint(answer.body()).lower();
     cloud.limits.send(account, size, now())?;
-    Ok(not_to_keep(answer))
+    Ok(answer)
 }
 
 async fn shared_object(
@@ -154,5 +146,5 @@ async fn shared_object(
     });
     let (account, object) = object.await?;
     let count = move |c: &Cloud, size: usize| c.limits.send(account, size as u64, now());
-    Ok(not_to_keep(send_object(cloud, object, count)))
+    Ok(send_object(cloud, object, count))
 }

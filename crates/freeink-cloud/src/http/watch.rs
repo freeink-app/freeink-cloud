@@ -98,6 +98,12 @@ pub(super) async fn write_down(State(cloud): App, mut request: Request, next: Ne
     let entry = metrics.entry((route, status)).or_default();
     *entry = (entry.0 + 1, entry.1 + seconds);
     drop(metrics);
+    // For every answer: a browser writes notes and sessions to the disk otherwise, and a proxy goes on
+    // with a link that has ended, or with a 404 for an admin page that was turned on meanwhile.
+    let no_store = HeaderValue::from_static("no-store");
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, no_store);
     if let Ok(id) = HeaderValue::from_str(&id) {
         response.headers_mut().insert("x-request-id", id);
     }

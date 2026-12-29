@@ -82,9 +82,7 @@ impl IntoResponse for Fault {
             message,
             objects,
         };
-        // Cloudflare keeps a 404 for `/admin/page.js` otherwise, also after the page was turned on.
-        let keep = [(header::CACHE_CONTROL, "no-store")];
-        (status, keep, json(&failure)).into_response()
+        (status, json(&failure)).into_response()
     }
 }
 
