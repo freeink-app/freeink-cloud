@@ -74,12 +74,28 @@ impl Key {
         self.derive("freeink file 1", &content.0)
     }
 
+    /// Of an account key: the key of a link. Whoever has the link has this key, so it opens nothing
+    /// but the copy that was made for the link.
+    pub fn of_link(&self, link: Uuid) -> Self {
+        self.derive("freeink link 1", link.as_bytes())
+    }
+
+    /// Of the key of a link: the revision for a part with this content. A page that stays the same
+    /// is not sent again, and an interrupted upload goes on.
+    pub(crate) fn revision(&self, part: Uuid, content: &[u8]) -> Uuid {
+        let data = [&part.as_bytes()[..], &Hash::of(content).0].concat();
+        self.derive("freeink revision 1", &data).to_id()
+    }
+
+    fn to_id(&self) -> Uuid {
+        uuid::Builder::from_custom_bytes(self.0[..16].try_into().expect("16 bytes")).into_uuid()
+    }
+
     /// Of an account key: the id for a page that has none, for all pages with this content that
     /// came before it. The server sees ids, so it must not be able to guess the content.
     pub(crate) fn page_id(&self, content: [u8; 32], before: u64) -> Uuid {
         let data = [&content[..], &before.to_be_bytes()].concat();
-        let id = self.derive("freeink page 1", &data).0;
-        uuid::Builder::from_custom_bytes(id[..16].try_into().expect("16 bytes")).into_uuid()
+        self.derive("freeink page 1", &data).to_id()
     }
 
     /// Encrypts at most `PIECE` bytes. `place` says where they belong, and must be the same to

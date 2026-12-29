@@ -11,7 +11,8 @@ use std::time::Duration;
 pub const FILE: &str = "freeink-cloud.db";
 
 /// One step for each version of the database. Never change one that was released: add another.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE secrets (name TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
     INSERT INTO secrets VALUES ('names', randomblob(32)), ('era', randomblob(16));
     CREATE TABLE done (name TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
@@ -83,7 +84,30 @@ const MIGRATIONS: &[&str] = &["
     -- What backups still have to delete. No hash means all objects of the account.
     CREATE TABLE removed (account INTEGER NOT NULL, hash BLOB, at INTEGER NOT NULL);
     CREATE INDEX removed_at ON removed (at);
-"];
+",
+    "
+    CREATE TABLE links (
+        link BLOB PRIMARY KEY,
+        account INTEGER NOT NULL REFERENCES accounts ON DELETE CASCADE,
+        note BLOB NOT NULL,
+        at INTEGER NOT NULL,
+        until INTEGER NOT NULL                -- 0 if somebody ended it
+    ) WITHOUT ROWID;
+    CREATE INDEX links_of ON links (account);
+    CREATE INDEX links_until ON links (until);
+    CREATE TABLE link_objects (
+        link BLOB NOT NULL REFERENCES links ON DELETE CASCADE,
+        n INTEGER NOT NULL,
+        account INTEGER NOT NULL,
+        part BLOB NOT NULL,
+        rev BLOB NOT NULL,
+        hash BLOB NOT NULL,
+        body INTEGER NOT NULL,
+        PRIMARY KEY (link, n)
+    ) WITHOUT ROWID;
+    CREATE INDEX link_uses ON link_objects (account, hash);
+",
+];
 
 /// shortcut: one connection for everything. A push takes it for about 5 ms, most of that for the
 /// disk. Add connections for reading when `changes` gets slower than 20 ms under load.
@@ -150,18 +174,33 @@ fn prepare(conn: &Connection) -> Result<(), Fault> {
     Ok(())
 }
 
-fn migrate(conn: &mut Connection, path: &Path, steps: &[&str]) -> Result<(), Fault> {
-    let version: usize = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+/// For a copy that stays where it is: there the older version can still read it.
+pub fn upgrade(conn: &mut Connection) -> Result<(), Fault> {
+    let version = version(conn, MIGRATIONS)?;
+    go_on(conn, version, MIGRATIONS)
+}
+
+fn version(conn: &Connection, steps: &[&str]) -> Result<usize, Fault> {
+    let version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version > steps.len() {
         let why = "the database is from a newer version of this program";
         return Err(Fault::Broken(why.into()));
     }
+    Ok(version)
+}
+
+fn migrate(conn: &mut Connection, path: &Path, steps: &[&str]) -> Result<(), Fault> {
+    let version = version(conn, steps)?;
     if version > 0 && version < steps.len() {
         let copy = before_migration(path, version);
         if !copy.exists() {
             copy_to(conn, &copy)?;
         }
     }
+    go_on(conn, version, steps)
+}
+
+fn go_on(conn: &mut Connection, version: usize, steps: &[&str]) -> Result<(), Fault> {
     for (n, step) in steps.iter().enumerate().skip(version) {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(step)?;
@@ -196,6 +235,20 @@ pub fn copy_to(conn: &Connection, to: &Path) -> Result<(), Fault> {
 pub fn begin_era(conn: &Connection) -> Result<(), Fault> {
     let sql = "INSERT OR REPLACE INTO secrets VALUES ('era', randomblob(16))";
     conn.execute(sql, [])?;
+    // A link that somebody ended since must not come back. The copy from before the first links has
+    // no such tables.
+    let sql = "SELECT 1 FROM sqlite_schema WHERE name = 'links'";
+    if conn.prepare(sql)?.exists([])? {
+        conn.execute_batch(
+            "CREATE TEMP TABLE gone AS SELECT account, hash FROM link_objects
+                EXCEPT SELECT account, hash FROM revision_objects;
+             DELETE FROM objects WHERE (account, hash) IN gone;
+             INSERT INTO removed SELECT account, hash, unixepoch() FROM gone;
+             DROP TABLE gone;
+             DELETE FROM link_objects;
+             DELETE FROM links;",
+        )?;
+    }
     // Stays below 2^53, the limit of numbers in JavaScript, until the year 2242.
     let least = crate::now() << 20;
     conn.execute("UPDATE accounts SET seq = max(seq + 1, ?1)", [least])?;

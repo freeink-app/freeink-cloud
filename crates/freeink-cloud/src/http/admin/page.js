@@ -19,6 +19,7 @@ const TEXT = {
     thUser: "User",
     thSpace: "Quota",
     thDevices: "Devices",
+    thLinks: "Links",
     thLast: "Last active",
     thActions: "Actions",
     invitesTitle: "Invitations",
@@ -73,6 +74,12 @@ const TEXT = {
     deleteDialogLabel: "Type the username to confirm",
     deleteDialogOk: "Delete",
     wrongName: "The username does not match.",
+    unlinkBtn: "End a share link…",
+    unlinkDialogTitle: "End a share link",
+    unlinkDialogText: "Nobody can open the note with this link any more. The note itself stays in the account. Whoever opened it before keeps their copy.",
+    unlinkDialogLabel: "Link, or the 32 letters and digits after the #",
+    unlinkDialogOk: "End link",
+    wrongLink: "This is not a share link.",
     translate: (msg) => msg,
   },
   vi: {
@@ -88,6 +95,7 @@ const TEXT = {
     thUser: "Người dùng",
     thSpace: "Dung lượng",
     thDevices: "Thiết bị",
+    thLinks: "Liên kết",
     thLast: "Lần dùng cuối",
     thActions: "Thao tác",
     invitesTitle: "Mã mời",
@@ -142,6 +150,12 @@ const TEXT = {
     deleteDialogLabel: "Nhập lại tên người dùng để xác nhận",
     deleteDialogOk: "Xóa",
     wrongName: "Tên người dùng không khớp.",
+    unlinkBtn: "Gỡ liên kết chia sẻ…",
+    unlinkDialogTitle: "Gỡ liên kết chia sẻ",
+    unlinkDialogText: "Không ai mở được ghi chú bằng liên kết này nữa. Ghi chú vẫn còn trong tài khoản. Ai đã mở trước đó vẫn giữ bản sao của họ.",
+    unlinkDialogLabel: "Liên kết, hoặc 32 chữ và số sau dấu #",
+    unlinkDialogOk: "Gỡ liên kết",
+    wrongLink: "Đây không phải liên kết chia sẻ.",
     translate: (msg) => {
       const lower = msg.toLowerCase();
       if (lower.includes("incorrect password") || lower.includes("password is wrong")) {
@@ -231,6 +245,8 @@ function apply_language() {
   $("#th-user").textContent = s.thUser;
   $("#th-space").textContent = s.thSpace;
   $("#th-devices").textContent = s.thDevices;
+  $("#th-links").textContent = s.thLinks;
+  $("#unlink").textContent = s.unlinkBtn;
   $("#th-last").textContent = s.thLast;
   $("#th-actions").textContent = s.thActions;
   $("#invites-title").textContent = s.invitesTitle;
@@ -316,7 +332,7 @@ function show(state) {
   const focus = document.activeElement?.ariaLabel; // new rows would lose it
   $("#accounts").replaceChildren(...state.accounts.map((a) => account(a, state.now)));
   if (!state.accounts.length) {
-    $("#accounts").append(make("tr", {}, make("td", { colSpan: 5 }, s.noAccounts)));
+    $("#accounts").append(make("tr", {}, make("td", { colSpan: 6 }, s.noAccounts)));
   }
 
   $("#who").textContent = s.who[state.registration] ?? "";
@@ -327,7 +343,7 @@ function show(state) {
   if (focus) document.querySelector(`button[aria-label="${CSS.escape(focus)}"]`)?.focus();
 }
 
-function account({ user, bytes, quota, devices, used }, now) {
+function account({ user, bytes, quota, devices, links, used }, now) {
   const s = t();
   const days = used === null ? null : Math.floor((now - used) / DAY);
   const last = days === null ? s.noDevice : days < 1 ? s.today : s.daysAgo(days);
@@ -344,7 +360,8 @@ function account({ user, bytes, quota, devices, used }, now) {
     button(s.deleteBtn, () => delete_account(user)),
   );
   return make("tr", {}, make("td", {}, user), space,
-    make("td", { className: "number" }, String(devices)), make("td", {}, last), change);
+    make("td", { className: "number" }, String(devices)),
+    make("td", { className: "number" }, String(links)), make("td", {}, last), change);
 }
 
 function invitation([name, days]) {
@@ -460,6 +477,24 @@ function delete_account(user) {
     },
   });
 }
+
+$("#unlink").onclick = () => {
+  const s = t();
+  open_dialog({
+    title: s.unlinkDialogTitle,
+    text: s.unlinkDialogText,
+    label: s.unlinkDialogLabel,
+    value: "",
+    ok: s.unlinkDialogOk,
+    danger: true,
+    done: async (typed) => {
+      // Only the id goes to the server. The key behind the dot would open the note.
+      const [id] = typed.trim().split("#").pop().split(".");
+      if (!/^[0-9a-f-]{32,36}$/i.test(id)) throw new Refused(s.wrongLink);
+      await ask("unlink", { link: id });
+    },
+  });
+};
 
 // ---- Signing in ----
 

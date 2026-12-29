@@ -65,16 +65,11 @@ impl Part {
 
     /// The objects of this part, usually one. `key` is that of the note.
     pub fn seal(&self, key: &Key, note: Uuid, part: Uuid, rev: Uuid) -> Vec<Vec<u8>> {
-        let json = serde_json::to_vec(self).expect("a part is JSON");
-        let mut packed = DeflateEncoder::new(Vec::new(), Compression::default());
-        packed.write_all(&json).expect("the memory takes it");
-        let packed = packed.finish().expect("the memory takes it");
-        let pieces: Vec<_> = packed.chunks(PIECE).collect();
-        let place = |n| place(note, part, rev, n, pieces.len());
-        let sealed = pieces.iter().enumerate();
-        sealed
-            .map(|(n, piece)| key.seal(&place(n), piece))
-            .collect()
+        seal(&self.to_json(), key, note, part, rev)
+    }
+
+    pub(crate) fn to_json(&self) -> Vec<u8> {
+        serde_json::to_vec(self).expect("a part is JSON")
     }
 
     pub fn open(
@@ -84,14 +79,26 @@ impl Part {
         part: Uuid,
         rev: Uuid,
     ) -> Result<Self, Error> {
+        Self::open_within(MAX_PART, objects, key, note, part, rev).map(|(part, _)| part)
+    }
+
+    /// Of not more than `most` bytes when unpacked. Tells how many there were.
+    pub(crate) fn open_within(
+        most: u64,
+        objects: &[Vec<u8>],
+        key: &Key,
+        note: Uuid,
+        part: Uuid,
+        rev: Uuid,
+    ) -> Result<(Self, u64), Error> {
         let mut packed = Vec::new();
         for (n, object) in objects.iter().enumerate() {
             packed.extend(key.open(&place(note, part, rev, n, objects.len()), object)?);
         }
         let mut json = Vec::new();
-        let unpacked = DeflateDecoder::new(&*packed).take(MAX_PART + 1);
+        let unpacked = DeflateDecoder::new(&*packed).take(most + 1);
         let size = { unpacked }.read_to_end(&mut json);
-        if !size.is_ok_and(|size| size as u64 <= MAX_PART) {
+        if !size.is_ok_and(|size| size as u64 <= most) {
             return Err(Error::Damaged("a page"));
         }
         #[derive(Deserialize)]
@@ -106,8 +113,22 @@ impl Part {
         {
             return Err(Error::TooNew);
         }
-        serde_json::from_slice(&json).map_err(read)
+        let part = serde_json::from_slice(&json).map_err(read)?;
+        Ok((part, json.len() as u64))
     }
+}
+
+/// `json` is a part.
+pub(crate) fn seal(json: &[u8], key: &Key, note: Uuid, part: Uuid, rev: Uuid) -> Vec<Vec<u8>> {
+    let mut packed = DeflateEncoder::new(Vec::new(), Compression::default());
+    packed.write_all(json).expect("the memory takes it");
+    let packed = packed.finish().expect("the memory takes it");
+    let pieces: Vec<_> = packed.chunks(PIECE).collect();
+    let place = |n| place(note, part, rev, n, pieces.len());
+    let sealed = pieces.iter().enumerate();
+    sealed
+        .map(|(n, piece)| key.seal(&place(n), piece))
+        .collect()
 }
 
 fn items(page: &Value) -> &[Value] {

@@ -5,7 +5,8 @@ use super::{
 };
 use crate::Error;
 use crate::api::Http;
-use crate::content::{Common, Part, give_ids, pdf_of, take_pictures};
+use crate::content::{Common, Part, give_ids, pdf_of, seal, take_pictures};
+use crate::crypto::Key;
 use crate::files::FileRef;
 use crate::wire::{Hash, MANIFEST, MAX_PARTS, Problem, Push, PushPart};
 use serde_json::Value;
@@ -13,7 +14,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
 /// Pages of a large note go in several pushes. Parsed ink takes many times the memory of its text.
-const PUSH_TEXT: usize = 4 * 1024 * 1024;
+pub(super) const PUSH_TEXT: usize = 4 * 1024 * 1024;
+
+/// Parts that are ready to be sent.
+pub(super) struct Sealed {
+    pub parts: Vec<PushPart>,
+    bodies: HashMap<Hash, Vec<u8>>,
+    /// Which piece of which file an object is.
+    origins: HashMap<Hash, (String, usize)>,
+    pictures: BTreeMap<String, Vec<u8>>,
+}
 
 impl<L: Library, H: Http> Client<'_, L, H> {
     /// A part of the program, with everything that only newer programs know.
@@ -217,12 +227,39 @@ impl<L: Library, H: Http> Client<'_, L, H> {
 
     fn send(&mut self, note: Uuid, pending: &Pending) -> Result<u64, Error> {
         let key = self.key.of_note(note);
+        let sealed = self.seal(note, &pending.parts, (&key, note), |s, _, _| Ok(s.rev))?;
+        let push = Push {
+            note,
+            era: pending.era,
+            seen: pending.seen,
+            parts: sealed.parts.clone(),
+        };
+        self.upload(note, &sealed, None)?;
+        for _ in 0..3 {
+            match self.api.push(&push) {
+                Err(Error::Refused(Problem::MissingObjects, _, objects)) => {
+                    self.upload(note, &sealed, Some(objects))?;
+                }
+                pushed => return pushed.map(|p| p.seq),
+            }
+        }
+        Err(Error::Offline("objects get lost".into()))
+    }
+
+    /// Makes the objects of some parts, with the key and id of the note or of a link. `rev` gets
+    /// each part and its JSON.
+    pub(super) fn seal(
+        &mut self,
+        note: Uuid,
+        sending: &[Sending],
+        (key, place): (&Key, Uuid),
+        mut rev: impl FnMut(&Sending, &Part, &[u8]) -> Result<Uuid, Error>,
+    ) -> Result<Sealed, Error> {
         let mut parts = Vec::new();
         let mut bodies: HashMap<Hash, Vec<u8>> = HashMap::new();
-        // Which piece of which file an object is, and the bytes of pictures.
         let mut origins: HashMap<Hash, (String, usize)> = HashMap::new();
         let mut pictures = BTreeMap::new();
-        for s in &pending.parts {
+        for s in sending {
             let mut part = PushPart {
                 part: s.part,
                 rev: s.rev,
@@ -250,7 +287,10 @@ impl<L: Library, H: Http> Client<'_, L, H> {
                     }
                     refs.insert(file, to);
                 }
-                for object in Part::new(doc, refs, s.modified).seal(&key, note, s.part, s.rev) {
+                let content = Part::new(doc, refs, s.modified);
+                let json = content.to_json();
+                part.rev = rev(s, &content, &json)?;
+                for object in seal(&json, key, place, s.part, part.rev) {
                     let hash = Hash::of(&object);
                     part.body.push(hash);
                     bodies.insert(hash, object);
@@ -258,34 +298,39 @@ impl<L: Library, H: Http> Client<'_, L, H> {
             }
             parts.push(part);
         }
-        let push = Push {
-            note,
-            era: pending.era,
-            seen: pending.seen,
+        Ok(Sealed {
             parts,
+            bodies,
+            origins,
+            pictures,
+        })
+    }
+
+    /// Sends the objects that the server says it does not have.
+    pub(super) fn upload(
+        &mut self,
+        note: Uuid,
+        sealed: &Sealed,
+        missing: Option<Vec<Hash>>,
+    ) -> Result<(), Error> {
+        let all = sealed.bodies.keys().chain(sealed.origins.keys()).copied();
+        let all: BTreeSet<Hash> = all.collect();
+        let missing = match missing {
+            Some(missing) => missing,
+            None if all.is_empty() => Vec::new(),
+            None => self.api.missing(&all.into_iter().collect::<Vec<_>>())?,
         };
-        let all: BTreeSet<Hash> = bodies.keys().chain(origins.keys()).copied().collect();
-        let mut missing = match all.is_empty() {
-            true => Vec::new(),
-            false => self.api.missing(&all.into_iter().collect::<Vec<_>>())?,
-        };
-        for _ in 0..3 {
-            for hash in missing {
-                let object = match (bodies.get(&hash), origins.get(&hash)) {
-                    (Some(body), _) => body.clone(),
-                    (None, Some((file, n))) => {
-                        self.seal_piece(note, file, *n, pictures.get(file))?
-                    }
-                    (None, None) => return Err(Error::Damaged("the answer of the server")),
-                };
-                self.api.put(object)?;
-            }
-            match self.api.push(&push) {
-                Err(Error::Refused(Problem::MissingObjects, _, objects)) => missing = objects,
-                pushed => return pushed.map(|p| p.seq),
-            }
+        for hash in missing {
+            let object = match (sealed.bodies.get(&hash), sealed.origins.get(&hash)) {
+                (Some(body), _) => body.clone(),
+                (None, Some((file, n))) => {
+                    self.seal_piece(note, file, *n, sealed.pictures.get(file))?
+                }
+                (None, None) => return Err(Error::Damaged("the answer of the server")),
+            };
+            self.api.put(object)?;
         }
-        Err(Error::Offline("objects get lost".into()))
+        Ok(())
     }
 
     fn read(

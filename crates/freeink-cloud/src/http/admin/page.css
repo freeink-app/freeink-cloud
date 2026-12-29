@@ -81,7 +81,7 @@ tr:last-child td { border-bottom: 0; }
 .unseen { position: absolute; clip-path: inset(50%); }
 #code:not(:empty) { margin-top: 12px; }
 #code code { font-size: 17px; font-weight: 600; user-select: all; }
-#invite { margin-top: 8px; }
+#invite, #unlink { margin-top: 8px; }
 #invites li { display: flex; align-items: center; gap: 16px; padding-top: 12px; }
 #invites button { margin-left: auto; }
 

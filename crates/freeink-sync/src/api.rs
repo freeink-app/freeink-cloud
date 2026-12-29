@@ -264,7 +264,11 @@ impl<H: Http> Api<H> {
     }
 
     pub fn get(&mut self, object: Hash) -> Result<Vec<u8>, Error> {
-        let bytes = self.bytes("GET", format!("/v1/objects/{object}"), Vec::new())?;
+        self.object(format!("/v1/objects/{object}"), object)
+    }
+
+    fn object(&mut self, path: String, object: Hash) -> Result<Vec<u8>, Error> {
+        let bytes = self.bytes("GET", path, Vec::new())?;
         if Hash::of(&bytes) != object {
             return Err(Error::Damaged("an object from the server"));
         }
@@ -273,5 +277,28 @@ impl<H: Http> Api<H> {
 
     pub fn push(&mut self, push: &Push) -> Result<Pushed, Error> {
         self.ask("POST", "/v1/push".into(), push)
+    }
+
+    /// The links of the account that have not ended, the oldest content first.
+    pub fn links(&mut self) -> Result<Vec<LinkInfo>, Error> {
+        self.ask("GET", "/v1/links".into(), &())
+    }
+
+    pub fn put_link(&mut self, link: Uuid, new: &PutLink) -> Result<LinkUntil, Error> {
+        self.ask("PUT", format!("/v1/links/{link}"), new)
+    }
+
+    /// Ends a link for everybody, at once and for good.
+    pub fn end_link(&mut self, link: Uuid) -> Result<(), Error> {
+        self.ask("DELETE", format!("/v1/links/{link}"), &())
+    }
+
+    /// What a link of anybody shows.
+    pub fn shared(&mut self, link: Uuid) -> Result<Shared, Error> {
+        self.ask("GET", format!("/v1/shared/{link}"), &())
+    }
+
+    pub fn shared_object(&mut self, link: Uuid, object: Hash) -> Result<Vec<u8>, Error> {
+        self.object(format!("/v1/shared/{link}/{object}"), object)
     }
 }

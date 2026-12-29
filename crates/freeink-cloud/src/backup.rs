@@ -264,8 +264,12 @@ pub fn find_gone(db: &Db, to: &str) -> Result<usize, Fault> {
             Ok(())
         })?;
         gone += db.write(|tx| {
-            let mut stmt =
-                tx.prepare("SELECT hash FROM objects WHERE account = ?1 AND added < ?2")?;
+            // A backup has no links, and not what only a link needs.
+            let mut stmt = tx.prepare(
+                "SELECT hash FROM objects WHERE account = ?1 AND added < ?2
+                    AND (hash NOT IN (SELECT hash FROM link_objects WHERE account = ?1)
+                        OR hash IN (SELECT hash FROM revision_objects WHERE account = ?1))",
+            )?;
             // What is newer may not have been copied yet.
             let all = stmt.query_map([account, newest - OVERLAP], |r| Ok(Hash(r.get(0)?)))?;
             let mut again = tx.prepare(
@@ -365,9 +369,10 @@ pub fn restore(config: &Config, from: &str, copy: Option<&str>) -> Result<u64, F
         .ok_or(Fault::Broken("the backup is gone".into()))?;
     save(database, &unfinished)?;
 
-    let conn = Connection::open(&unfinished)?;
+    let mut conn = Connection::open(&unfinished)?;
     let damaged = |_| Fault::Broken("this copy is damaged. Try an older one".into());
     db::demand_whole(&conn).map_err(damaged)?;
+    db::upgrade(&mut conn)?;
     let bring = |(account, hash): &(i64, Hash)| -> Result<bool, Fault> {
         let to = name(*account, hash);
         if find(&objects, &to, hash)?.is_some() {
@@ -408,6 +413,7 @@ pub(crate) fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), F
         )?;
         tx.execute("DELETE FROM objects WHERE account = ?1 AND hash = ?2", lost)?;
     }
+    db::begin_era(&tx)?; // before the space is counted: it takes the links away
     tx.execute(
         "UPDATE revisions SET until = NULL WHERE copy = 0 AND seq =
             (SELECT max(seq) FROM revisions AS r WHERE r.copy = 0 AND r.account = revisions.account
@@ -455,7 +461,6 @@ pub(crate) fn forget(conn: &Connection, objects: &[(i64, Hash)]) -> Result<(), F
         let sql = "UPDATE accounts SET digest = ?2 WHERE id = ?1";
         tx.execute(sql, params![account, digest.0])?;
     }
-    db::begin_era(&tx)?;
     tx.commit()?;
     Ok(())
 }

@@ -18,6 +18,7 @@ const HELP: &str =
   freeink-cloud accounts                List accounts and disk usage
   freeink-cloud quota <user> <MB>       Set storage quota for an account
   freeink-cloud delete <user>           Delete an account and its server-side notes
+  freeink-cloud unlink <link>           End a share link (the letters between # and the dot)
   freeink-cloud admin                   Enable /admin and print a new password
   freeink-cloud admin off               Disable /admin
   freeink-cloud backup [place]          Back up to a folder or s3://bucket/folder
@@ -78,6 +79,11 @@ fn run(config: Config, args: &[&str]) -> Result<(), Fault> {
             let cloud = Cloud::open_beside(config)?;
             found_it(cloud.remove_user(user)?, "user")?;
             cloud.clear_deleted_accounts()
+        }
+        ["unlink", link] => {
+            let link = link.parse();
+            let link = link.map_err(|_| Fault::Broken("this is not the id of a link".into()))?;
+            found_it(Cloud::open_beside(config)?.remove_link(link)?, "link")
         }
         ["admin"] => {
             println!("{}", Cloud::open_beside(config)?.new_admin_password()?);
@@ -166,7 +172,7 @@ fn list_accounts(cloud: &Cloud) -> Result<(), Fault> {
         let days = row.used.map(|used| (now() - used) / DAY);
         let used = days.map_or("no device".into(), |d| format!("used {d} days ago"));
         let (user, mb, quota) = (row.user, row.bytes >> 20, row.quota >> 20);
-        println!("{user}\t{mb} of {quota} MB\t{used}");
+        println!("{user}\t{mb} of {quota} MB\t{used}\t{} links", row.links);
     }
     if let Some(room) = cloud.db.read(|tx| cloud.room(tx))? {
         let [promised, there] = [room.promised, room.there].map(|bytes| bytes >> 20);

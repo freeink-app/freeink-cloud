@@ -15,6 +15,7 @@ use axum::routing::{get, post};
 use freeink_sync::wire::{Problem, Registration};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use uuid::Uuid;
 
 /// Nothing comes from elsewhere, and no other page may show this one.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
@@ -39,8 +40,9 @@ pub(super) fn routes(cloud: &Arc<Cloud>) -> Router<Arc<Cloud>> {
         .route("/admin/uninvite", post(uninvite))
         .route("/admin/quota", post(quota))
         .route("/admin/delete", post(delete))
+        .route("/admin/unlink", post(unlink))
         .layer(DefaultBodyLimit::max(FIRST_MESSAGE))
-        .layer(middleware::map_response(safe))
+        .layer(middleware::map_response(async |page| safe(page, POLICY)))
         .layer(middleware::from_fn_with_state(cloud.clone(), only_if_on))
 }
 
@@ -54,12 +56,13 @@ async fn only_if_on(State(cloud): App, request: Request, next: Next) -> Result<R
     Err(NOTHING)
 }
 
-async fn safe(mut response: Response) -> Response {
+/// For a page that must not load or tell anything.
+pub(super) fn safe(mut response: Response, policy: &'static str) -> Response {
     let add = |headers: &mut HeaderMap, name, value| {
         headers.insert(name, HeaderValue::from_static(value));
     };
     let headers = response.headers_mut();
-    add(headers, header::CONTENT_SECURITY_POLICY, POLICY);
+    add(headers, header::CONTENT_SECURITY_POLICY, policy);
     add(headers, header::CACHE_CONTROL, "no-store");
     add(headers, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     add(headers, header::REFERRER_POLICY, "no-referrer");
@@ -180,4 +183,13 @@ async fn delete(State(cloud): App, _: Admin, Message(ask): Message<Delete>) -> A
     // If this fails or the server stops, the next `upkeep` does it.
     tokio::task::spawn_blocking(move || cloud.clear_deleted_accounts());
     done
+}
+
+#[derive(Deserialize)]
+struct Unlink {
+    link: Uuid,
+}
+
+async fn unlink(State(cloud): App, _: Admin, Message(ask): Message<Unlink>) -> Answer {
+    answer(cloud, move |c| say(c.remove_link(ask.link))).await
 }

@@ -1,7 +1,8 @@
 //! The revisions of notes. The server gives them numbers and never looks inside.
 
 use crate::accounts::Caller;
-use crate::{Cloud, DAY, Fault, now};
+use crate::upkeep::release;
+use crate::{Cloud, DAY, Fault, links, now};
 use freeink_sync::wire::*;
 use rusqlite::{OptionalExtension, Params, Transaction, params};
 use std::collections::BTreeSet;
@@ -147,10 +148,11 @@ impl Cloud {
         })
     }
 
-    pub fn push(&self, caller: &Caller, push: &Push) -> Result<Pushed, Fault> {
+    /// Returns the objects for `remove_objects`, too: those of the links that ended with the note.
+    pub fn push(&self, caller: &Caller, push: &Push) -> Result<(Pushed, Vec<Hash>), Fault> {
         check(push)?;
         let account = caller.account;
-        let pushed = self.db.write(|tx| {
+        let done = self.db.write(|tx| {
             // The client did not hear the answer and asks again. Some of the revisions may have
             // left the history since, but all of them were here.
             let sql = "SELECT seq, note, part, copy FROM revisions WHERE account = ?1 AND rev = ?2";
@@ -169,7 +171,7 @@ impl Cloud {
                 // Whoever has seen that push already sends another one if some parts are new.
                 let same = before.len() == push.parts.len() || push.seen < seq;
                 if same && before.iter().all(|b| *b == (seq, true)) {
-                    return Ok(Pushed { seq });
+                    return Ok((Pushed { seq }, Vec::new()));
                 }
                 let message = "A revision was used for something else";
                 return Err(Fault::Say(Problem::Invalid, message));
@@ -272,6 +274,7 @@ impl Cloud {
             let sql = "UPDATE accounts SET seq = ?2, digest = ?3 WHERE id = ?1";
             tx.prepare_cached(sql)?
                 .execute(params![account, seq, digest.0])?;
+            let mut unused = Vec::new();
             let mut newest = push.parts.iter().filter(|p| !p.copy).peekable();
             if newest.peek().is_some() {
                 let deleted = match newest.find(|p| p.part == MANIFEST) {
@@ -284,13 +287,17 @@ impl Cloud {
                      ON CONFLICT DO UPDATE SET seq = ?3, deleted = ?4, purged = 0",
                 )?
                 .execute(params![account, push.note, seq, deleted])?;
+                if deleted.is_some() {
+                    let of_links = links::end(tx, account, links::Which::Note(push.note), at)?;
+                    unused = release(tx, account, of_links, at)?;
+                }
             }
-            Ok(Pushed { seq })
+            Ok((Pushed { seq }, unused))
         })?;
         self.news.tell(account);
         let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
         recent.insert((account, push.note), now());
-        Ok(pushed)
+        Ok(done)
     }
 
     /// Which objects a client still has to upload. Those that nothing needs yet stay for some days.
@@ -379,7 +386,7 @@ impl Cloud {
     }
 }
 
-fn quota(tx: &Transaction, account: i64, more: u64, usual: u64) -> Result<(), Fault> {
+pub fn quota(tx: &Transaction, account: i64, more: u64, usual: u64) -> Result<(), Fault> {
     let sql = "SELECT bytes + ?2 > coalesce(quota, ?3) FROM accounts WHERE id = ?1";
     let full = tx
         .prepare_cached(sql)?

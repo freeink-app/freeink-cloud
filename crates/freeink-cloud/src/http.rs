@@ -1,6 +1,7 @@
 //! The requests and their limits.
 
 mod admin;
+mod links;
 mod watch;
 
 pub use watch::{Metrics, metrics};
@@ -171,7 +172,7 @@ impl FromRequestParts<Arc<Cloud>> for Caller {
         }
         let mut caller = caller?;
         cloud.limits.check(Who::Account(caller.account))?;
-        let busy = cloud.limits.begin(caller.account)?;
+        let busy = cloud.limits.begin(Who::Account(caller.account))?;
         caller.turn = busy.turn.clone();
         if let Some(of_request) = parts.extensions.get::<OfRequest>() {
             let _ = of_request.set(busy);
@@ -180,7 +181,7 @@ impl FromRequestParts<Arc<Cloud>> for Caller {
     }
 }
 
-/// Counts a request of an account until its answer was sent.
+/// Counts a request of an account, or of somebody who opens a link, until its answer was sent.
 type OfRequest = Arc<OnceLock<Busy>>;
 
 /// Somebody who is not signed in, and may ask only now and then.
@@ -236,6 +237,7 @@ pub fn app(cloud: Arc<Cloud>) -> Router {
         .merge(messages)
         .merge(objects)
         .merge(admin::routes(&cloud))
+        .merge(links::routes(&cloud))
         .fallback(nothing)
         .method_not_allowed_fallback(nothing)
         .layer(middleware::from_fn_with_state(cloud.clone(), write_down))
@@ -251,6 +253,7 @@ async fn server(State(cloud): App) -> Response {
         registration: cloud.config.registration,
         max_object: MAX_OBJECT,
         max_wait: WAIT,
+        links: cloud.config.links.then(crate::links::rules),
     })
 }
 
@@ -340,14 +343,25 @@ async fn changes(State(cloud): App, caller: Caller, Query(ask): Query<After>) ->
 }
 
 async fn push(State(cloud): App, caller: Caller, Message(push): Message<Push>) -> Answer {
-    answer_to(caller, cloud, move |c, caller| {
+    let account = caller.account;
+    let pushed = work_for(caller, cloud.clone(), move |c, caller| {
         let makes_room = push.parts.iter().all(|p| p.body.is_empty());
         if !makes_room && c.has_less_than(RESERVE / 2) {
             return Err(Fault::Broken("the disk is full".into()));
         }
         c.push(caller, &push)
-    })
-    .await
+    });
+    let (pushed, unused) = pushed.await?;
+    remove(cloud, account, unused);
+    Ok(json(&pushed))
+}
+
+/// Takes objects from the disk that nothing needs any more. Nobody waits for that. If it fails or
+/// the server stops, `upkeep` finds them.
+fn remove(cloud: Arc<Cloud>, account: i64, unused: Vec<Hash>) {
+    if !unused.is_empty() {
+        tokio::task::spawn_blocking(move || cloud.remove_objects(account, &unused));
+    }
 }
 
 async fn note(State(cloud): App, caller: Caller, Path(note): Path<Uuid>) -> Answer {
@@ -377,8 +391,7 @@ async fn forget(
         c.forget(caller, &ask)
     })
     .await?;
-    // If this fails or the server stops, `upkeep` finds them.
-    tokio::task::spawn_blocking(move || cloud.remove_objects(account, &unused));
+    remove(cloud, account, unused);
     Ok(json(&()))
 }
 
@@ -506,10 +519,20 @@ async fn get_object(State(cloud): App, caller: Caller, Path(hash): Path<String>)
         }
         c.objects.get(&name(caller.account, &hash))?.ok_or(missing)
     });
-    let pieces = stream::try_unfold(object.await?, move |mut object| {
-        let piece = work(cloud.clone(), move |_| {
+    Ok(send_object(cloud, object.await?, |_, _| Ok(())))
+}
+
+/// Sends an object piece by piece. `count` hears of each, and may end it.
+fn send_object(
+    cloud: Arc<Cloud>,
+    object: Box<dyn Read + Send>,
+    count: impl Fn(&Cloud, usize) -> Result<(), Fault> + Copy + Send + 'static,
+) -> Response {
+    let pieces = stream::try_unfold(object, move |mut object| {
+        let piece = work(cloud.clone(), move |c| {
             let mut piece = Vec::with_capacity(PIECE);
             (&mut object).take(PIECE as u64).read_to_end(&mut piece)?;
+            count(c, piece.len())?;
             Ok((!piece.is_empty()).then(|| (Bytes::from(piece), object)))
         });
         // After an error the client sees that the object is not complete.
@@ -520,5 +543,5 @@ async fn get_object(State(cloud): App, caller: Caller, Path(hash): Path<String>)
         }
     });
     let kind = [(header::CONTENT_TYPE, "application/octet-stream")];
-    Ok((kind, Body::from_stream(pieces)).into_response())
+    (kind, Body::from_stream(pieces)).into_response()
 }

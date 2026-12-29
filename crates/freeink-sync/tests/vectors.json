@@ -1,5 +1,31 @@
 {
  "account_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+ "link": {
+  "address": "https://notes.example.org/s#3b0c1d2e4f5a4b6c8d7e9f0a1b2c3d4e.vDAxsfw17izCf-QpdPSD-PQrrUdVSIFcJmtaMSzsWwE",
+  "content": {
+   "doc": {
+    "items": [
+     {
+      "id": "a",
+      "kind": "text",
+      "text": "Xin chào",
+      "x": 1.5
+     }
+    ],
+    "template": "ruled"
+   },
+   "format": 1,
+   "modified": 0
+  },
+  "key": "vDAxsfw17izCf-QpdPSD-PQrrUdVSIFcJmtaMSzsWwE",
+  "link": "3b0c1d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+  "objects": [
+   "01c337ea5bc36ca926b407df093fc14527b03488cd9004ad99c1c1449fe7b9d30260f0b250a5de35d53ac175cc58491a43c66f9e3be1ee737f6b0dee9d0c241418cd176aab41f2765949f0b665b1ea6ab583234d8782f9dd25dd49dc92daf6ff4d5c7eabd95f6b52dfe9d2e71f3c50ccd65be3d2cfdf2b6052894c5a1a07b1b3d6870ee9660b8231d79128ac"
+  ],
+  "part": "11111111-2222-4333-8444-555555555555",
+  "rev": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  "server": "https://notes.example.org"
+ },
  "file": {
   "content": "255044462d312e372074657374",
   "key": "P_pdSM11DXgX4OlfvoouhxYOxc2FB8PoRABWmPf5Am0",
@@ -1895,6 +1921,73 @@
   },
   "Pushed": {
    "seq": 8
+  },
+  "ServerInfo with links": {
+   "version": "0.3.0",
+   "protocol": [
+    1,
+    1
+   ],
+   "registration": "invite",
+   "max_object": 8388608,
+   "max_wait": 25,
+   "links": {
+    "days": [
+     7,
+     30,
+     90
+    ],
+    "max_size": 209715200,
+    "max_pages": 2000,
+    "max_links": 50
+   }
+  },
+  "LinkRules": {
+   "days": [
+    7,
+    30,
+    90
+   ],
+   "max_size": 209715200,
+   "max_pages": 2000,
+   "max_links": 50
+  },
+  "PutLink": {
+   "note": "6f0c6e0a-6a3c-4f3e-8b1e-0d6d1a2b3c4d",
+   "days": 30,
+   "parts": [
+    {
+     "part": "11111111-2222-4333-8444-555555555555",
+     "rev": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+     "body": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     "files": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    }
+   ]
+  },
+  "LinkUntil": {
+   "until": 1802592000
+  },
+  "LinkInfo": {
+   "link": "3b0c1d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+   "note": "6f0c6e0a-6a3c-4f3e-8b1e-0d6d1a2b3c4d",
+   "at": 1800000000,
+   "until": 1802592000
+  },
+  "Shared": {
+   "parts": [
+    {
+     "part": "11111111-2222-4333-8444-555555555555",
+     "rev": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+     "body": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ]
+    }
+   ],
+   "until": 1802592000
   },
   "Failure": {
    "error": "missing_objects",
