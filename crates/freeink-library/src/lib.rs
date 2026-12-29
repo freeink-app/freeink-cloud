@@ -493,6 +493,14 @@ impl Notebook {
         Ok(piece)
     }
 
+    /// The ids that a query finds, without those of another kind.
+    fn notes(&self, sql: &str, values: impl rusqlite::Params) -> Outcome<Vec<Uuid>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let notes = stmt.query_map(values, |r| Ok(part(&r.get::<_, String>(0)?)))?;
+        let notes = notes.collect::<Result<Vec<_>, _>>()?;
+        Ok(notes.into_iter().flatten().collect())
+    }
+
     fn query<T: rusqlite::types::FromSql>(
         &self,
         sql: &str,
@@ -534,37 +542,17 @@ impl Library for Notebook {
     }
 
     fn recorded(&self) -> Result<Vec<Uuid>, Error> {
-        let read = || -> Outcome<Vec<Uuid>> {
-            let sql = "SELECT note FROM cloud_notes WHERE record IS NOT NULL ORDER BY note";
-            let mut stmt = self.conn.prepare_cached(sql)?;
-            let notes = stmt.query_map([], |r| r.get::<_, String>(0))?;
-            let notes = notes.map(|note| Ok(part(&note?)));
-            Ok(notes
-                .collect::<Outcome<Vec<_>>>()?
-                .into_iter()
-                .flatten()
-                .collect())
-        };
-        Ok(read()?)
+        let sql = "SELECT note FROM cloud_notes WHERE record IS NOT NULL ORDER BY note";
+        Ok(self.notes(sql, [])?)
     }
 
     fn revisit(&self, program: &str) -> Result<Vec<Uuid>, Error> {
-        let read = || -> Outcome<Vec<Uuid>> {
-            let sql = "SELECT note FROM cloud_notes
-                WHERE (record ->> '$.stuck' IS NOT NULL
-                    OR record ->> '$.partly_read_by' IS NOT NULL)
-                AND (record ->> '$.partly_read_by' != ?1 OR record ->> '$.stuck' != ?1)
-                ORDER BY note";
-            let mut stmt = self.conn.prepare_cached(sql)?;
-            let notes = stmt.query_map([program], |r| r.get::<_, String>(0))?;
-            let notes = notes.map(|note| Ok(part(&note?)));
-            Ok(notes
-                .collect::<Outcome<Vec<_>>>()?
-                .into_iter()
-                .flatten()
-                .collect())
-        };
-        Ok(read()?)
+        let sql = "SELECT note FROM cloud_notes
+            WHERE (record ->> '$.stuck' IS NOT NULL
+                OR record ->> '$.partly_read_by' IS NOT NULL)
+            AND (record ->> '$.partly_read_by' != ?1 OR record ->> '$.stuck' != ?1)
+            ORDER BY note";
+        Ok(self.notes(sql, [program])?)
     }
 
     fn waiting(&self) -> Result<Vec<Uuid>, Error> {
