@@ -395,8 +395,8 @@ pub fn forget_revisions(
     release(tx, account, objects, now)
 }
 
-/// Forgets those of these objects that no revision or link needs, and returns them. If a push that is on its
-/// way needs one, its client is asked to send it again.
+/// Forgets those of these objects that no revision or link needs, and returns them. If a push that
+/// is on its way needs one, its client is asked to send it again.
 pub fn release(
     tx: &Transaction,
     account: i64,

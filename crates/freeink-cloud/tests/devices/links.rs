@@ -130,9 +130,7 @@ impl Device {
 
     fn share(&mut self, note: Uuid, link: Uuid) -> Result<(), Error> {
         let (world, library) = (self.world.clone(), self.library.clone());
-        let program = Program {
-            old: Rc::new(self.program.old.get().into()),
-        };
+        let is_old = self.program.old.get();
         let address = Address::new("https://notes.example.org", link, &self.key).unwrap();
         let shared = self.client().share(note, link, 30, |done, all| {
             let state = library.0.borrow();
@@ -153,7 +151,15 @@ impl Device {
                 copies: Vec::new(),
                 has_ended: false,
             });
-            of_link.copies.push((copy, program.clone()));
+            // Right after an update, the note has things that the program did not know before. They
+            // are shared, but the page shows them only after the next sync.
+            let mut synced = now
+                .pages
+                .keys()
+                .filter_map(|p| state.synced.get(&(note, *p)));
+            let is_partly = synced.any(|both| both.read.is_some());
+            let old = Rc::new((is_old || is_partly).into());
+            of_link.copies.push((copy, Program { old }));
         });
         shared.map(drop)
     }
