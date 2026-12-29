@@ -115,6 +115,7 @@ freeink-cloud uninvite <invitation>  # revoke an invitation by full code or list
 freeink-cloud accounts               # list accounts, disk usage, and total promised quota
 freeink-cloud quota <user> <MB>      # change storage quota for one account
 freeink-cloud delete <user>          # delete an account and its server-side notes
+freeink-cloud unlink <link>          # end a share link
 ```
 
 When using Docker, prefix each command with `docker compose exec server`. All of these can run while the server is online.
@@ -125,9 +126,18 @@ The server does not record who each invitation was created for. If you need to r
 
 A full account keeps working locally on its devices, with new changes queued until space is freed (when old versions or deleted notes expire). Clients can also permanently delete old versions or deleted notes immediately, though the FreeInk app does not currently expose a button for that. Word notes consume the most space because each version re-uploads the full document text. Pictures are uploaded once, except inside files up to 1 MB which are uploaded whole. Large versions are therefore retained for a shorter period. Disk usage counts actual space on disk: at least 4 KB per object and 160 bytes per database row.
 
+### Share links
+
+Users can share a copy of a note as a link. Anyone with the link can open it without an account for 7, 30, or 90 days. The key is in the part of the link after `#`, which never reaches your server, so you cannot read shared notes either. The page at `/s` explains to visitors how to open the link in FreeInk.
+
+- **If you receive a complaint about a link**, end it with `freeink-cloud unlink <link>` or on the admin page. Use the 32 letters and digits between `#` and the dot. **Do not store the part after the dot: it is the key to the note.** Copies that people have already opened stay with them.
+- Shared copies count toward the owner's quota. An account can have 50 links of up to 200 MB each, and all of its links together send at most 5 GB per day.
+- Set `FREEINK_LINKS=off` to disable links, including existing ones.
+- **After `restore` or `repair`, all links are gone**, because the owner may have ended one of them in the meantime. Users have to create new ones.
+
 ### The admin page
 
-The built-in web dashboard shows server health, the latest backup, accounts and disk usage, invitations, and request statistics. From there you can generate invitations, adjust quotas, and delete accounts. It never shows note contents because the server cannot read them.
+The built-in web dashboard shows server health, the latest backup, accounts and disk usage, invitations, and request statistics. From there you can generate invitations, adjust quotas, end share links, and delete accounts. It never shows note contents because the server cannot read them.
 
 It stays completely disabled (returning 404 like any unknown path) until you generate a password:
 
@@ -152,6 +162,7 @@ All configuration uses environment variables. See [.env.example](../.env.example
 | `FREEINK_BIND` | `127.0.0.1:8080` | Listen address |
 | `FREEINK_REGISTRATION` | `invite` | `invite`, `open`, or `closed` |
 | `FREEINK_QUOTA_MB` | 2048 | Storage quota per account (includes history) |
+| `FREEINK_LINKS` | `on` | Set to `off` to disable share links |
 | `FREEINK_BEHIND_PROXY` | 0 | Set to `1` if a reverse proxy supplies the client IP |
 | `FREEINK_KEEP_ALL_HOURS` | 24 | How long to keep one version every 5 minutes (all replaced versions are kept during the first hour; before 0.3.0 all versions were kept for this entire window) |
 | `FREEINK_KEEP_HOURLY_DAYS` | 7 | How long to keep one version per hour |
@@ -213,7 +224,7 @@ docker compose --profile tls up -d
 
 By default this restores the newest snapshot. Use `restore <place> db/<time>.db` to restore an older one. If a restore is interrupted, re-run it with the same destination—existing objects are verified before reuse (on S3, this reads each full object).
 
-After a restore, all devices must sign in again. They automatically detect that the server was restored from a backup and re-upload anything missing from the server. Only notes that no device still has can be lost. If any objects were missing from the backup, the command prints how many and restores everything else.
+After a restore, all devices must sign in again, and all share links are gone. They automatically detect that the server was restored from a backup and re-upload anything missing from the server. Only notes that no device still has can be lost. If any objects were missing from the backup, the command prints how many and restores everything else.
 
 **Never restart a server directly on an old data folder** (such as a raw disk snapshot). Devices cannot tell the folder rolled back and may mistake old pages for current ones. If a snapshot is all you have, stop the server and run `freeink-cloud repair` before starting it again. `repair` also handles objects that are lost and unavailable in any backup, prompting devices to compare everything and re-upload what they have.
 
@@ -244,7 +255,7 @@ docker compose --profile tls up -d --wait
 
 If a release migrates the database, the server saves `before-migration-<number>.db` in the data folder first. Older FreeInk versions remain compatible with newer servers for at least 12 months.
 
-To roll back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal`, and `freeink-cloud.db-shm` aside, rename the migration backup to `freeink-cloud.db`, check out the previous tag (`git checkout v<number>`), and run the same `docker compose` command. Devices will re-upload any changes made after that snapshot.
+To roll back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal`, and `freeink-cloud.db-shm` aside, rename the migration backup to `freeink-cloud.db`, check out the previous tag (`git checkout v<number>`), and run the same `docker compose` command. Devices will re-upload any changes made after that snapshot. What only the server had is lost: older versions from that time, sessions of devices that signed in since, and all share links.
 
 ## Monitoring
 
@@ -256,6 +267,6 @@ To roll back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal`, 
 
 ## What you can see and protect
 
-As an administrator, you can see usernames, device names, note and page counts, sizes, and modification timestamps. You cannot see titles, text, ink, or attached files. Anyone with access to the disk sees the same metadata. Depending on your jurisdiction, this metadata may still count as personal data.
+As an administrator, you can see usernames, device names, note and page counts, sizes, modification timestamps, and which notes are shared by link. You cannot see titles, text, ink, or attached files. Anyone with access to the disk sees the same metadata. Depending on your jurisdiction, this metadata may still count as personal data.
 
 Only one server process may use a data folder at a time (a second process will refuse to start). Running multiple server instances against the same folder is not supported. See [DESIGN.md](DESIGN.md) for benchmarks—a single instance comfortably handles thousands of users.

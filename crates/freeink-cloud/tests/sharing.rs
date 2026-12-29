@@ -4,12 +4,13 @@ mod common;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::library::{Note, Program, Shared as Library, page_ids};
+use common::library::{Note, Program, Shared as Library, large_word_file, page_ids};
 use common::user::refused;
 use common::{Folder, Server};
 use freeink_sync::Error;
 use freeink_sync::api::Api;
 use freeink_sync::client::Client;
+use freeink_sync::content::Part;
 use freeink_sync::crypto::Key;
 use freeink_sync::share::{Address, Piece, open};
 use freeink_sync::wire::*;
@@ -106,10 +107,7 @@ fn somebody_without_an_account_gets_the_whole_note() {
         ..Note::default()
     };
     let pdf = b"%PDF-1.7 ".repeat(500_000);
-    // Two entries of a ZIP, so it is sent in pieces that begin with them.
-    let word: Vec<u8> = (0..3_000_000u32)
-        .map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8)
-        .collect();
+    let word = large_word_file("text ".repeat(300_000), "abca");
     {
         let mut state = ann.library.0.borrow_mut();
         state.files.insert((NOTE, "p".into()), pdf.clone());
@@ -120,6 +118,19 @@ fn somebody_without_an_account_gets_the_whole_note() {
 
     // It works before the note was ever synced, and after that no file is sent twice.
     let address = ann.share().unwrap();
+    let pieces = server.api().shared(LINK).unwrap().parts;
+    let manifest = server.api().shared_object(LINK, pieces[0].body[0]).unwrap();
+    let manifest = Part::open(
+        &[manifest],
+        &ann.key.of_link(LINK),
+        LINK,
+        MANIFEST,
+        pieces[0].rev,
+    );
+    assert!(
+        manifest.unwrap().files["w"].parts.len() > 3,
+        "not in pieces"
+    );
     let text = address.to_string();
     let (note, files) = open_it(&server, &Address::read(&text).unwrap()).unwrap();
     assert_eq!(note.manifest["title"], "Physics");
@@ -234,7 +245,7 @@ fn a_bad_link_does_no_harm() {
     let mut send = |parts: &[(Uuid, Value)]| {
         let rev = Uuid::from_u128(7);
         let parts = parts.iter().map(|(part, content)| {
-            let content = serde_json::from_value::<freeink_sync::content::Part>(content.clone());
+            let content = serde_json::from_value::<Part>(content.clone());
             let objects = content.unwrap().seal(&key, LINK, *part, rev);
             let body = objects.into_iter().map(|object| {
                 let hash = Hash::of(&object);

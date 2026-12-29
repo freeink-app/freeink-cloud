@@ -16,6 +16,7 @@ The server stores encrypted objects and puts changes in an order. It cannot read
 - **Revision**: one version of a part. The client makes a random UUID for each.
 - **Object**: 1 byte to 8 MiB (8,388,608 bytes) of encrypted bytes, named by its SHA-256 in lower-case hex.
 - **Sequence number** (`seq`): counts the pushes of an account. It only grows. Never use the clock of a device for order.
+- **Link**: a UUID for a copy of one note that everybody can read who has the address with its key. See "Links".
 - **Era**: a random UUID of the server. It is another one after the server came back from a backup.
 
 ## Requests
@@ -24,7 +25,7 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 
 | Request | Session | Body → answer |
 |---|---|---|
-| `GET /v1/server` | no | → `{version, protocol: [oldest, newest], registration: "open"/"invite"/"closed", max_object, max_wait}` |
+| `GET /v1/server` | no | → `{version, protocol: [oldest, newest], registration: "open"/"invite"/"closed", max_object, max_wait, links?}` |
 | `POST /v1/accounts` | no | `{user, invite?, kdf, password: Lock, recovery: Lock, device}` → `{token, key}` |
 | `POST /v1/kdf` | no | `{user}` → `Kdf`. A user that does not exist gets an answer, too. |
 | `POST /v1/sessions` | no | `{user, proof: Proof, device}` → `{token, key}` |
@@ -41,11 +42,17 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 | `POST /v1/objects/missing` | yes | `[hash]` → those that the server does not have |
 | `PUT /v1/objects/{hash}` | yes | the bytes → status 204 |
 | `GET /v1/objects/{hash}` | yes | → the bytes |
+| `GET /v1/links` | yes | → `[{link, note, at, until}]`, those that have not ended |
+| `PUT /v1/links/{link}` | yes | `{note, days, parts: [{part, rev, body, files}]}` → `{until}` |
+| `DELETE /v1/links/{link}` | yes | → `null`, also if there is no such link |
+| `GET /v1/shared/{link}` | no | → `{parts: [{part, rev, body}], until}` |
+| `GET /v1/shared/{link}/{hash}` | no | → the bytes, if this link names the object |
 
 - `Kdf` is `{salt, memory_kib, passes}`, `Lock` is `{auth, key}`, and `Proof` is `{"password": auth}` or `{"recovery": auth}`. See "Keys".
 - `Revision` is `{note, part, rev, seq, at, device, body, copy}`. `body` lists the objects of its content. **An empty `body` means that the part is deleted.**
 - `token` and `key` come only once. Keep them where other programs of the device cannot read them. A device that did not ask for 180 days has to sign in again.
 - `DELETE /v1/account` has a body, too.
+- `links` is `{days, max_size, max_pages, max_links}`: after how many days a link may end, and how large it may be. If it is missing, the server has no links.
 - `max_object` is always 8,388,608 in version 1.
 
 ### Limits
@@ -53,6 +60,8 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 | | |
 |---|---|
 | A push | 1 to 1000 parts, together at most 20,000 objects. No `rev` twice, and no `part` twice but as `copy`. |
+| A link | One manifest and at most 2000 pages, no `part` twice, at most 20,000 objects and 200 MiB. 50 at once in an account. `days` is one of those in `links`. |
+| Opening links | 3000 requests of an address, and 50 more every second. Of one link 20,000, and 100 more every second. 40 at once from an address. All links of an account together send 5 GiB a day. Unknown links count as requests without a session. |
 | Lists of `missing` and `unknown` | 20,000 entries. `forget`: 1000 notes |
 | A message | 2 MiB, and 16 KiB for `accounts`, `kdf` and `sessions` |
 | `user` | 3 to 64 of `a-z A-Z 0-9 . _ - @ +`. Large and small letters are the same. |
@@ -63,7 +72,7 @@ Bodies and answers are JSON, objects are plain bytes. UUIDs are lower case with 
 | How often | An account: 3000 requests, and 50 more every second. Without a session, or with a `proof`: 30 of an address, and 12 more every minute. |
 | Passwords | 10 tries, and 10 more every hour |
 | A part | 512 MiB after unpacking. The app reads no larger one. |
-| `quota` | Counts every object as 4096 bytes at least, and each revision and each object that it names as 160 bytes. |
+| `quota` | Counts every object as 4096 bytes at least, each revision as 160 bytes, and each object that a revision or link names as 160 bytes. |
 
 A server may allow less often or more. Work with `too_many_requests`, and not with these numbers.
 
@@ -80,7 +89,7 @@ Every other status than 2xx comes with `{error, message, objects?}`. `message` i
 | `sign_in` | 401 | The session has ended, or name or password are wrong. |
 | `wrong_proof` | 403 | The session is good, but the password or recovery code in `proof` is not. |
 | `not_found` | 404 | Not there, or it belongs to somebody else. The server does not say which. |
-| `taken` | 409 | Another account has this name. |
+| `taken` | 409 | Another account has this name, or this link. |
 | `invalid`, `too_large` | 400, 413 | A mistake in the client. The same request will fail again. |
 | `too_many_requests` | 429 | Wait some minutes. |
 | `update_required` | 426 | This server does not speak your version any more. |
@@ -97,6 +106,7 @@ derive(key, label, data) = HMAC-SHA256(key, label ‖ 0x00 ‖ data)
 
 note key    = derive(account key, "freeink note 1", note id as 16 bytes)
 file key    = derive(account key, "freeink file 1", SHA-256 of the whole file)
+link key    = derive(account key, "freeink link 1", link id as 16 bytes)
 ```
 
 **Seal** (`place` says where the content belongs):
@@ -359,6 +369,49 @@ Sequence numbers jump ahead with every restore, so a number is never used twice.
 
 Whenever something else that is local is not in the result, send the local version as a `copy`, and tell the user.
 
+## Links
+
+A link gives a copy of one note to everybody who has it, without an account. The copy is from one moment. Nothing that the user writes later is in it, until the client sends another copy.
+
+**The address** is `<server>/s#<link>.<link key>`, for example `https://notes.example.org/s#3b0c1d2e4f5a4b6c8d7e9f0a1b2c3d4e.vDAx…`:
+
+- `<server>` begins with `https://`, or with `http://` for `localhost`, `127.0.0.1` and `[::1]`. It may have a port and a path, and has no `/` at the end, no user name, `?` or `#`.
+- `<link>` is a random UUID (version 4), 32 lower-case hex digits without dashes. The link key has 43 letters.
+- There is one way to write it. Take away spaces around it, read it, write it again, and refuse it if that gives another text.
+- A browser does not send what is behind the `#`. Never put it into a request, a log or a query yourself.
+- Any device of the user can make the address again from the account key and the `link` in `GET /v1/links`. So nothing has to be stored.
+
+**The copy** is the manifest and all pages that it names. Seal each with the link key instead of the note key, and with `link` instead of the note in `place`. Files keep their keys and are not sent again: `files` in `PUT` names their objects, so that the server keeps them.
+
+- The manifest gets only `title`, `created`, `word` and `pages`. The `folder` is nobody else's business, and of a field that you do not know, you cannot tell.
+- Every `rev` is a UUID that is the same only for the same content. `freeink-sync` takes the first 16 bytes of `derive(link key, "freeink revision 1", part ‖ SHA-256(JSON of the part))`, with `modified` = 0. Then a page that did not change is not sent again, and an interrupted upload goes on.
+- Take care that all of it is from one moment. If the user writes meanwhile, begin again.
+
+**Making and ending**
+
+1. Upload the objects as for a push, then `PUT /v1/links/{link}`. With `missing_objects`, upload those and send it again.
+2. The same request for a link that lives replaces its content and lets it live `days` from now. The one that arrives last counts.
+3. `DELETE` ends it for everybody, at once and for good. A `PUT` that comes later gets `not_found`, also one that was sent earlier. So a new link always needs a new id.
+4. A link also ends when its time is over, with its account, when its note is deleted (`push`) or forgotten, and when the server was restored or repaired. A `PUT` for a note that is deleted on the server gets `not_found`.
+5. **A note that the server never had** can have a link, too. If the user deletes that note, there is nothing to push, so end its links yourself: look for `note` in `GET /v1/links`.
+
+**Opening**
+
+1. `GET /v1/shared/{link}` without a session. Never send a token: the server may be that of somebody else. `not_found` means ended, never there or no links on this server, and nobody is told which.
+2. Fetch the manifest, then its pages and files, with `GET /v1/shared/{link}/{hash}`. If that gives `not_found`, the owner has sent another copy or ended the link: throw away what you have and begin again, once.
+3. Make a new note of it. The note, every page, every PDF and the Word file get new ids, or a stranger could name those that the user has. Items keep theirs.
+
+**What comes from a link was made by a stranger**, and the user did not check it. Everything that is checked for one's own notes has to be checked here before memory is used for it. `freeink-sync` takes at most 2000 pages, 16 MiB for a page after unpacking, 200 MiB for all pictures of a page as often as it shows them, and 1 GiB for everything. The same limits apply when it shares. What is left for the program is in the comment of `share::open`: no redirects, an end for every answer, room on the disk, values out of range, and pictures and files that try to do harm.
+
+**Tell the user what goes out.** A copy has more than the page shows:
+
+- **Rubbed-out ink.** The pixel eraser covers a line, and the points below stay in the item. That is so if any item has `erasures` that are not empty.
+- **The whole PDF.** All of its pages go out, also those that no page of the note shows: compare the `pdf.page` of all pages that have this `file` with the number of pages in the PDF. What `parts` leaves out is in it, too.
+- What pictures, PDFs and Word files say about themselves: names, places, older text.
+- Content of a newer program that this one does not show. If `Common::new` has something in `read`, there is some.
+
+Whoever has the link can pass it on, with the key. Ending it does not take back what somebody has opened already.
+
 ## Showing the history
 
 - A push has one `seq`. Its ordinary revisions form a version. Its conflict copies form a separate version. To show that version, use the copy of each part that has one at that `seq`, including the manifest. Use the ordinary version for the other parts.
@@ -388,6 +441,7 @@ Whenever something else that is local is not in the result, send the local versi
 
 | Change | Where |
 |---|---|
+| A new field in a manifest that is not for everybody who has a link | Nothing to do: clients share only the four fields above. |
 | A new field in an answer, or in a body where the server can do without it | Version 1. The other side ignores it. |
 | A new request | Version 1. An older server answers `not_found`. |
 | A new `error` | Version 1, but only for something that older clients do not ask for |

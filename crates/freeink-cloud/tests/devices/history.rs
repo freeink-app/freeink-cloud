@@ -1,9 +1,8 @@
 //! Old versions of notes, and bringing them back.
 
 use crate::Device;
-use crate::common::library::{Note, Program, Shared, page_ids};
+use crate::common::library::{Note, Program, Shared, large_word_file, page_ids};
 use crate::common::{Folder, Server};
-use crate::writer::large_word_file;
 use freeink_sync::Error;
 use freeink_sync::api::{Api, Http, Request, Secret};
 use freeink_sync::client::{Client, Library};

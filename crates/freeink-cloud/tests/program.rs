@@ -384,7 +384,7 @@ fn data_and_backups_of_an_earlier_version_are_taken_over() {
     place.done("restored", &["restore", &backup]);
 
     for data in ["data", "restored"] {
-        let _running = place.start(data);
+        let mut running = place.start(data);
         let (mut library, mut api) = (Shared::default(), place.api());
         let access = api.sign_in("ann", "geheim 1", "phone").unwrap();
         assert_eq!(sync(&mut library, &mut api, &access.key), Ok(None));
@@ -413,6 +413,11 @@ fn data_and_backups_of_an_earlier_version_are_taken_over() {
         assert_eq!(place.done(data, &["unlink", &id]), "Done.");
         assert_eq!(place.run(data, &["unlink", &id]).status.code(), Some(1));
         assert_eq!(api.links().unwrap(), []);
+        let log = running.kill();
+        assert!(log.contains("GET /v1/shared/{link}"), "{log}");
+        for secret in [&id, &link.to_string(), &access.key.of_link(link).to_text()] {
+            assert!(!log.contains(secret), "{secret} is in the log");
+        }
     }
     // The way back is the database as it was.
     let before = database(&at("data/before-migration-1.db"));
