@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "freeink-cloud"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "axum",
  "base64",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "freeink-library"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "freeink-sync",
  "rusqlite",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "freeink-sync"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "argon2",
  "base64",
