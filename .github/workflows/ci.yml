@@ -58,7 +58,7 @@ jobs:
       - run: cargo test --locked --package freeink-sync --package freeink-library
       - run: cargo test --locked --package freeink-cloud --test devices
 
-  # What a web or phone app would be built with. There is none yet.
+  # What the web version and a later phone app are built with.
   other-systems:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -108,8 +108,11 @@ jobs:
         run: |
           # Some computers of GitHub have a program of their own at 127.0.0.2:443.
           echo 'services: {caddy: {ports: !override ["127.0.0.1:443:443"]}}' > compose.override.yaml
+          # A folder that is not there is an empty one.
+          rm -r web
           docker compose --profile tls up -d --wait
           curl --fail --insecure --retry 9 --retry-all-errors --retry-delay 1 https://localhost/health/ready
+          sh tests/web.sh
           docker compose stop server
           test "$(curl --insecure --silent --output /dev/null --write-out '%{http_code}' https://localhost/v1/server)" = 502
           if docker compose logs caddy | grep remote_ip; then echo "Caddy writes down addresses"; exit 1; fi
