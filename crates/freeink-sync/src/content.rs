@@ -82,8 +82,9 @@ impl Part {
         Self::open_within(MAX_PART, objects, key, note, part, rev).map(|(part, _)| part)
     }
 
-    /// Of not more than `most` bytes when unpacked. Tells how many there were.
-    pub(crate) fn open_within(
+    /// Of not more than `most` bytes when unpacked, for a part from a stranger. Tells how many
+    /// there were.
+    pub fn open_within(
         most: u64,
         objects: &[Vec<u8>],
         key: &Key,
