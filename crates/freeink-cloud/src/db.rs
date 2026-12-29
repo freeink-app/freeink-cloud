@@ -136,6 +136,14 @@ impl Db {
         Ok(done)
     }
 
+    pub fn accounts(&self) -> Result<Vec<i64>, Fault> {
+        self.read(|tx| {
+            let mut stmt = tx.prepare("SELECT id FROM accounts")?;
+            let ids = stmt.query_map([], |r| r.get(0))?;
+            Ok(ids.collect::<Result<_, _>>()?)
+        })
+    }
+
     /// Whether a job was done in the last seconds. If the clock was wrong and it was in the future,
     /// it was not.
     pub fn was_done(&self, job: &str, seconds: i64, now: i64) -> Result<bool, Fault> {

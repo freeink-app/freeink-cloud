@@ -4,7 +4,7 @@ use crate::accounts::Caller;
 use crate::upkeep::release;
 use crate::{Cloud, DAY, Fault, links, now};
 use freeink_sync::wire::*;
-use rusqlite::{OptionalExtension, Params, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Params, Transaction, params};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -357,11 +357,7 @@ impl Cloud {
         self.objects
             .put(&crate::objects::name(caller.account, &hash), file, true)?;
         self.db.write(|tx| {
-            let there = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
-            if tx
-                .prepare_cached(there)?
-                .exists(params![caller.account, hash.0])?
-            {
+            if is_there(tx, caller.account, &hash)? {
                 return Ok(());
             }
             let bytes = size.max(BLOCK);
@@ -377,13 +373,14 @@ impl Cloud {
     }
 
     pub fn has_object(&self, caller: &Caller, hash: Hash) -> Result<bool, Fault> {
-        self.db.read(|tx| {
-            let sql = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
-            Ok(tx
-                .prepare_cached(sql)?
-                .exists(params![caller.account, hash.0])?)
-        })
+        self.db.read(|tx| is_there(tx, caller.account, &hash))
     }
+}
+
+/// Whether the database has an object.
+pub fn is_there(conn: &Connection, account: i64, hash: &Hash) -> Result<bool, Fault> {
+    let sql = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
+    Ok(conn.prepare_cached(sql)?.exists(params![account, hash.0])?)
 }
 
 pub fn quota(tx: &Transaction, account: i64, more: u64, usual: u64) -> Result<(), Fault> {

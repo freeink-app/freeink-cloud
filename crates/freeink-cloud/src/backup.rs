@@ -251,13 +251,8 @@ pub fn find_gone(db: &Db, to: &str) -> Result<usize, Fault> {
     let Some((newest, _)) = copies(&place)?.pop() else {
         return Ok(0);
     };
-    let accounts: Vec<i64> = db.read(|tx| {
-        let mut stmt = tx.prepare("SELECT id FROM accounts")?;
-        let ids = stmt.query_map([], |r| r.get(0))?;
-        Ok(ids.collect::<Result<_, _>>()?)
-    })?;
     let mut gone = 0;
-    for account in accounts {
+    for account in db.accounts()? {
         let mut there = HashSet::new();
         place.list(&format!("objects/{account}"), &mut |name, _| {
             there.extend(name.rsplit('/').next().and_then(|n| n.parse::<Hash>().ok()));

@@ -3,7 +3,7 @@
 use crate::accounts::{Caller, SESSION, demand};
 use crate::config::Retention;
 use crate::objects::name;
-use crate::sync::{BLOCK, ROW};
+use crate::sync::{BLOCK, ROW, is_there};
 use crate::{Cloud, DAY, Fault, backup, links, now, repair};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -100,12 +100,7 @@ impl Cloud {
     pub fn upkeep(&self, now: i64) -> Result<(), Fault> {
         self.clear_deleted_accounts()?;
         self.clear_ended_links(now)?;
-        let accounts: Vec<i64> = self.db.read(|tx| {
-            let mut stmt = tx.prepare("SELECT id FROM accounts")?;
-            let ids = stmt.query_map([], |r| r.get(0))?;
-            Ok(ids.collect::<Result<_, _>>()?)
-        })?;
-        for account in accounts {
+        for account in self.db.accounts()? {
             let notes: Vec<Uuid> = self.db.read(|tx| {
                 let mut stmt = tx.prepare("SELECT note FROM notes WHERE account = ?1")?;
                 let ids = stmt.query_map([account], |r| r.get(0))?;
@@ -226,11 +221,7 @@ impl Cloud {
     /// Unless it was added again meanwhile.
     fn remove_object(&self, account: i64, hash: &Hash) -> Result<(), Fault> {
         let _removing = self.removing.write().unwrap_or_else(|e| e.into_inner());
-        let there = self.db.read(|tx| {
-            let sql = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
-            Ok(tx.prepare_cached(sql)?.exists(params![account, hash.0])?)
-        })?;
-        if !there {
+        if !self.db.read(|tx| is_there(tx, account, hash))? {
             self.objects.remove(&name(account, hash))?;
         }
         Ok(())
@@ -252,19 +243,10 @@ impl Cloud {
     /// Objects that the database does not know: the server stopped between two steps.
     fn remove_strays(&self, now: i64) -> Result<(), Fault> {
         let mut strays = Vec::new();
-        let accounts: Vec<i64> = self.db.read(|tx| {
-            let mut stmt = tx.prepare("SELECT id FROM accounts")?;
-            let ids = stmt.query_map([], |r| r.get(0))?;
-            Ok(ids.collect::<Result<_, _>>()?)
-        })?;
-        for account in accounts {
+        for account in self.db.accounts()? {
             self.objects.list(&account.to_string(), &mut |name, at| {
                 let hash = name.rsplit('/').next().and_then(|n| n.parse::<Hash>().ok());
-                let known = |hash: &Hash| {
-                    let hash = params![account, hash.0];
-                    let sql = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
-                    self.db.read(|tx| Ok(tx.prepare_cached(sql)?.exists(hash)?))
-                };
+                let known = |hash: &Hash| self.db.read(|tx| is_there(tx, account, hash));
                 if let Some(hash) = hash.filter(|_| at < now - DAY)
                     && !known(&hash).map_err(|e| io::Error::other(e.to_string()))?
                 {
