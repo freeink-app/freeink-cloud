@@ -16,7 +16,7 @@ You get an answer there. There is no reward in money.
 
 The worst holes in this server are those that let somebody:
 
-- read notes, keys or passwords, also as the operator of the server or with a stolen disk or backup
+- read notes, keys or passwords. They are encrypted or never sent, so not even the operator or somebody with a stolen disk or backup should be able to
 - read, change or delete the data of another account
 - use the admin page at `/admin` without its password, or do more there than it is made for
 - open more with a share link than the copy it was made for, or open that copy after the link has ended

@@ -156,7 +156,7 @@ For an extra layer of protection, you can gate `/admin` at your reverse proxy (f
 
 [FreeInk in the browser](https://github.com/freeink-app/freeink-web) is optional and on trial. Caddy serves it at `https://<your-domain>/app/` from the folder `web` next to `compose.yaml`. While that folder is empty, `/app/` returns 404.
 
-**Whoever can change these files can read the passwords and notes of everybody who signs in there.** The desktop app does not have this weakness. Only use an archive whose SHA-256 you compared with the one its authors published, and only over HTTPS.
+**Whoever can change these files can put a fake page there, which steals the password or key of those who use it, and so opens their notes.** The notes on the server stay encrypted. The desktop app does not have this weakness. If it happens, see [If somebody broke in](#if-somebody-broke-in). Only use an archive whose SHA-256 you compared with the one its authors published, and only over HTTPS.
 
 A release is one archive with `index.html` and a folder named after its hash. Install or upgrade it without a restart, the folder first, so that nobody gets a page without its files:
 
@@ -277,6 +277,28 @@ Without `--force-recreate`, Caddy keeps running with the old `Caddyfile`. The sa
 If a release migrates the database, the server saves `before-migration-<number>.db` in the data folder first. Older FreeInk versions remain compatible with newer servers for at least 12 months.
 
 To roll back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal`, and `freeink-cloud.db-shm` aside, rename the migration backup to `freeink-cloud.db`, check out the previous tag (`git checkout v<number>`), and run the same `docker compose` command. Devices will re-upload any changes made after that snapshot. What only the server had is lost: older versions from that time, sessions of devices that signed in since, and all share links.
+
+## If somebody broke in
+
+This is for a server that somebody else could change, and also for a stolen Cloudflare or DNS account, because whoever has that can serve a fake page at your address. If you are not sure, act as if it happened.
+
+**Notes leak through a leaked password, not through the server.** Breaking into the server does not open them, because they are encrypted. The server never gets a password, and has the keys only locked with it. Somebody who copies everything gets encrypted notes and what [you can see yourself](#what-you-can-see-and-protect). Only a weak password is at risk then, because they can try to guess it on their copy.
+
+**A fake page is how a password can leak.** Somebody who controls the server or its address can replace [the web version](#the-web-version) with a page that steals. Then only those who use that page are affected: it gets the password they type, or the key if they are signed in already, and only with that their notes. The same goes for a shared note that is opened on a fake page. Who uses only the desktop app never loads such a page.
+
+**1. Turn it off** with `docker compose --profile tls down`. Deleting only the web version is not enough, because they can put it back. FreeInk keeps working on every device. If only the Cloudflare or DNS account was stolen, get that back first, and turn off everything that leads to your address until then.
+
+**2. Start again on a clean machine.** Do not clean up the old one, and keep it switched off.
+
+- Use new SSH keys and new keys for the backup storage. Change the passwords of your hosting, DNS and Cloudflare accounts, and turn on two-factor sign-in.
+- [Restore](#restore) a backup from before the break-in. This ends all sessions, share links and invitations, and turns `/admin` off. The devices send what is missing.
+- Download the web version again and compare its SHA-256, or leave it out.
+
+**3. Tell your users at once,** not only when everything runs again: what happened, since when, and what they have to do. The logs do not say who used the web version, so tell everybody. Depending on where you live, the law may also ask you to report it.
+
+- **Who only used the desktop app and has a strong password** signs in again.
+- **Who used the web version while it may have been fake, or has a weak password, needs a new account.** A new password is not enough: the key of the notes stays the same for the whole life of an account. Send them an invitation. They open the desktop app, wait until all notes are on that computer, and follow [Moving an account](#move) with a new password and on the same server. They also change the old password wherever else they use it.
+- **What was read stays read.** Whoever had passwords or other secrets in their notes should change those, too.
 
 ## Monitoring
 
