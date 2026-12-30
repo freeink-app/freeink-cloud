@@ -267,8 +267,10 @@ Old version history and deleted notes are not transferred. The test simulator ve
 ```sh
 docker compose exec server freeink-cloud backup
 git fetch --tags && git checkout v<number>
-docker compose --profile tls up -d --wait
+docker compose --profile tls up -d --wait --force-recreate
 ```
+
+Without `--force-recreate`, Caddy keeps running with the old `Caddyfile`. The same goes for changes of your own to that file.
 
 **Get release notifications:** on [GitHub](https://github.com/freeink-app/freeink-cloud), select *Watch → Custom → Releases* to receive email alerts. Security fixes are clearly noted in release descriptions—install those promptly.
 

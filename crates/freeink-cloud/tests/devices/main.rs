@@ -253,7 +253,6 @@ struct Plan {
 
 fn run(plan: Plan) {
     let seed = plan.seed;
-    println!("seed {seed}");
     let folder = Folder::new();
     let at = |name: &str| folder.0.join(name);
     let mut random = Random(seed);
@@ -441,6 +440,9 @@ fn run(plan: Plan) {
         state.disk.iter().for_each(Disk::turn_off);
         state.check();
     });
+    // The world and its devices hold each other, so the server would stay open until the program ends.
+    world.devices.take();
+    assert_eq!(Rc::strong_count(&world), 1);
 }
 
 /// The user takes the account to another server: turns the cloud off on every device, and on again
@@ -589,7 +591,11 @@ fn run_all(seeds: std::ops::Range<u64>, plan: impl Fn(u64) -> Plan + Sync) {
                     if seed >= seeds.end {
                         return;
                     }
-                    run(plan(seed));
+                    // The name is in the message of a panic.
+                    let plan = plan(seed);
+                    let thread = std::thread::Builder::new().name(format!("seed {}", plan.seed));
+                    let done = thread.spawn_scoped(scope, || run(plan)).unwrap().join();
+                    done.unwrap_or_else(|why| std::panic::resume_unwind(why));
                 }
             });
         }
