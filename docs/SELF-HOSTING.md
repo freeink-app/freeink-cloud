@@ -282,7 +282,7 @@ To roll back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal`, 
 
 This is for a server that somebody else could change, and also for a stolen Cloudflare or DNS account, because whoever has that can serve a fake page at your address. If you are not sure, act as if it happened.
 
-**Breaking into the server does not open the notes.** They are encrypted, and neither the keys nor the passwords are on the server. Somebody who copies everything gets encrypted notes and what [you can see yourself](#what-you-can-see-and-protect). Only a weak password is at risk then, because they can try to guess it on their copy.
+**Breaking into the server does not open the notes.** They are encrypted. The server never gets a password, and has the keys only locked with it. Somebody who copies everything gets encrypted notes and what [you can see yourself](#what-you-can-see-and-protect). Only a weak password is at risk then, because they can try to guess it on their copy.
 
 **The danger is a fake page.** Somebody who controls the server or its address can replace [the web version](#the-web-version) with a page that steals. Then only those who use that page are affected: it gets their password or key, and with that their notes. The same goes for a shared note that is opened on a fake page. Who uses only the desktop app never loads such a page.
 
