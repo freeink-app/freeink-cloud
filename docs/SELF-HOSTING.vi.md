@@ -267,8 +267,10 @@ Lịch sử phiên bản cũ và ghi chú đã xóa sẽ không được chuyể
 ```sh
 docker compose exec server freeink-cloud backup
 git fetch --tags && git checkout v<số-phiên-bản>
-docker compose --profile tls up -d --wait
+docker compose --profile tls up -d --wait --force-recreate
 ```
+
+Thiếu `--force-recreate`, Caddy vẫn chạy với `Caddyfile` cũ. Khi bạn tự sửa file này cũng vậy.
 
 **Nhận thông báo phiên bản mới:** trên [GitHub](https://github.com/freeink-app/freeink-cloud), chọn *Watch → Custom → Releases* để nhận email. Nếu có bản vá bảo mật, hãy cập nhật sớm.
 
