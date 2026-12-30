@@ -60,6 +60,8 @@ freeink-cloud health                    # Kiểm tra máy chủ đang chạy có
 - [docs/DESIGN.md](docs/DESIGN.md) *(tiếng Anh)*: thiết kế hệ thống, lý do lựa chọn kỹ thuật và các giới hạn hiện tại
 - [docs/PROTOCOL.md](docs/PROTOCOL.md) *(tiếng Anh)*: đặc tả giao thức cho người viết ứng dụng khách
 - [AGENTS.md](AGENTS.md) *(tiếng Anh)*: quy tắc dành cho người đóng góp mã nguồn
+- [CONTRIBUTING.md](CONTRIBUTING.md) *(tiếng Anh)*: cách báo lỗi và gửi thay đổi
+- [SECURITY.md](SECURITY.md) *(tiếng Anh)*: cách báo lỗ hổng bảo mật một cách kín đáo
 
 ## Giấy phép
 

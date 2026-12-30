@@ -60,6 +60,8 @@ freeink-cloud health                    # Check whether the running server is re
 - [docs/DESIGN.md](docs/DESIGN.md): architecture, design decisions, and known limits
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): protocol specification for client implementers
 - [AGENTS.md](AGENTS.md): contributor guidelines and rules
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to report a problem or send a change
+- [SECURITY.md](SECURITY.md): how to report a security hole privately
 
 ## License
 
