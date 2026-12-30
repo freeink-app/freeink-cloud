@@ -282,9 +282,9 @@ To roll back: stop the server, move `freeink-cloud.db`, `freeink-cloud.db-wal`, 
 
 This is for a server that somebody else could change, and also for a stolen Cloudflare or DNS account, because whoever has that can serve a fake page at your address. If you are not sure, act as if it happened.
 
-**Breaking into the server does not open the notes.** They are encrypted. The server never gets a password, and has the keys only locked with it. Somebody who copies everything gets encrypted notes and what [you can see yourself](#what-you-can-see-and-protect). Only a weak password is at risk then, because they can try to guess it on their copy.
+**Notes leak through a leaked password, not through the server.** Breaking into the server does not open them, because they are encrypted. The server never gets a password, and has the keys only locked with it. Somebody who copies everything gets encrypted notes and what [you can see yourself](#what-you-can-see-and-protect). Only a weak password is at risk then, because they can try to guess it on their copy.
 
-**The danger is a fake page.** Somebody who controls the server or its address can replace [the web version](#the-web-version) with a page that steals. Then only those who use that page are affected: it gets their password or key, and with that their notes. The same goes for a shared note that is opened on a fake page. Who uses only the desktop app never loads such a page.
+**A fake page is how a password can leak.** Somebody who controls the server or its address can replace [the web version](#the-web-version) with a page that steals. Then only those who use that page are affected: it gets the password they type, or the key if they are signed in already, and only with that their notes. The same goes for a shared note that is opened on a fake page. Who uses only the desktop app never loads such a page.
 
 **1. Turn it off** with `docker compose --profile tls down`. Deleting only the web version is not enough, because they can put it back. FreeInk keeps working on every device. If only the Cloudflare or DNS account was stolen, get that back first, and turn off everything that leads to your address until then.
 

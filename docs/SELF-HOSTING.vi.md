@@ -282,9 +282,9 @@ Cách quay lại bản cũ: tắt máy chủ, dời `freeink-cloud.db`, `freeink
 
 Phần này dành cho trường hợp người khác đã sửa được máy chủ, và cả khi bị mất tài khoản Cloudflare hoặc DNS, vì ai giữ tài khoản đó cũng đưa được trang giả lên địa chỉ của bạn. Nếu không chắc, hãy xử lý như đã bị xâm nhập.
 
-**Vào được máy chủ không có nghĩa là đọc được ghi chú.** Ghi chú đã được mã hóa. Máy chủ không bao giờ nhận được mật khẩu, và chỉ giữ khóa ở dạng đã bị khóa lại bằng mật khẩu đó. Người chép hết dữ liệu chỉ có ghi chú đã mã hóa và những gì [chính bạn thấy được](#dữ-liệu-bạn-có-thể-thấy-và-cần-bảo-vệ). Khi đó chỉ mật khẩu yếu mới gặp nguy hiểm, vì họ có thể thử đoán trên bản sao đó.
+**Ghi chú bị lộ là do lộ mật khẩu, không phải do máy chủ.** Vào được máy chủ cũng không đọc được ghi chú, vì chúng đã được mã hóa. Máy chủ không bao giờ nhận được mật khẩu, và chỉ giữ khóa ở dạng đã bị khóa lại bằng mật khẩu đó. Người chép hết dữ liệu chỉ có ghi chú đã mã hóa và những gì [chính bạn thấy được](#dữ-liệu-bạn-có-thể-thấy-và-cần-bảo-vệ). Khi đó chỉ mật khẩu yếu mới gặp nguy hiểm, vì họ có thể thử đoán trên bản sao đó.
 
-**Nguy hiểm nằm ở trang giả mạo.** Người kiểm soát được máy chủ hoặc địa chỉ của nó có thể thay [bản web](#bản-web) bằng một trang đánh cắp. Khi đó chỉ những ai dùng trang giả mới bị ảnh hưởng: trang lấy mật khẩu hoặc khóa của họ, rồi từ đó mới đọc được ghi chú. Ghi chú chia sẻ được mở trên trang giả cũng vậy. Người chỉ dùng ứng dụng trên máy tính không bao giờ tải trang đó.
+**Mật khẩu có thể bị lộ qua trang giả mạo.** Người kiểm soát được máy chủ hoặc địa chỉ của nó có thể thay [bản web](#bản-web) bằng một trang đánh cắp. Khi đó chỉ những ai dùng trang giả mới bị ảnh hưởng: trang lấy mật khẩu họ gõ vào, hoặc lấy khóa nếu họ đã đăng nhập sẵn, rồi từ đó mới đọc được ghi chú. Ghi chú chia sẻ được mở trên trang giả cũng vậy. Người chỉ dùng ứng dụng trên máy tính không bao giờ tải trang đó.
 
 **1. Tắt máy chủ** bằng `docker compose --profile tls down`. Chỉ xóa bản web là không đủ, vì họ có thể đặt lại. FreeInk vẫn chạy bình thường trên mọi thiết bị. Nếu chỉ mất tài khoản Cloudflare hoặc DNS, hãy lấy lại tài khoản trước, và tắt mọi thứ dẫn đến địa chỉ của bạn cho đến lúc đó.
 
