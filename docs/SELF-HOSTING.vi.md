@@ -156,7 +156,7 @@ Nếu muốn thêm một lớp bảo vệ, bạn có thể đặt xác thực �
 
 [FreeInk trong trình duyệt](https://github.com/freeink-app/freeink-web) là phần tùy chọn và đang thử nghiệm. Caddy phục vụ bản này ở `https://<tên-miền>/app/` từ thư mục `web` cạnh `compose.yaml`. Khi thư mục đó trống, `/app/` trả về 404.
 
-**Ai sửa được các tệp này thì đọc được mật khẩu và ghi chú của mọi người đăng nhập ở đó.** Ứng dụng trên máy tính không có điểm yếu này. Nếu chuyện đó xảy ra, xem [Khi máy chủ bị xâm nhập](#khi-máy-chủ-bị-xâm-nhập). Chỉ dùng tệp nén có SHA-256 khớp với giá trị mà nhóm phát triển công bố, và chỉ dùng qua HTTPS.
+**Ai sửa được các tệp này thì có thể đặt một trang giả mạo để lấy mật khẩu hoặc khóa của người dùng trang đó, rồi từ đó mở ghi chú của họ.** Ghi chú trên máy chủ vẫn được mã hóa. Ứng dụng trên máy tính không có điểm yếu này. Nếu chuyện đó xảy ra, xem [Khi máy chủ bị xâm nhập](#khi-máy-chủ-bị-xâm-nhập). Chỉ dùng tệp nén có SHA-256 khớp với giá trị mà nhóm phát triển công bố, và chỉ dùng qua HTTPS.
 
 Mỗi bản phát hành là một tệp nén gồm `index.html` và một thư mục đặt tên theo mã hash. Cài hoặc nâng cấp không cần khởi động lại; chép thư mục trước để không ai nhận trang thiếu tệp:
 
@@ -282,7 +282,9 @@ Cách quay lại bản cũ: tắt máy chủ, dời `freeink-cloud.db`, `freeink
 
 Phần này dành cho trường hợp người khác đã sửa được máy chủ, và cả khi bị mất tài khoản Cloudflare hoặc DNS, vì ai giữ tài khoản đó cũng đưa được trang giả lên địa chỉ của bạn. Nếu không chắc, hãy xử lý như đã bị xâm nhập.
 
-**Kẻ xâm nhập lấy được gì.** Từ riêng máy chủ: những gì [chính bạn thấy được](#dữ-liệu-bạn-có-thể-thấy-và-cần-bảo-vệ) và các ghi chú đã mã hóa. Họ cũng có thể dò mật khẩu trên bản sao database, nên mật khẩu yếu sẽ gặp nguy hiểm. Từ [bản web](#bản-web), nếu trang đã bị sửa: mật khẩu, khóa và toàn bộ ghi chú của mọi người đã đăng nhập ở đó, cùng mọi ghi chú chia sẻ đã mở ở đó. Trang `/s` cũng có thể bị giả mạo như vậy.
+**Vào được máy chủ không có nghĩa là đọc được ghi chú.** Ghi chú đã được mã hóa, còn khóa và mật khẩu đều không nằm trên máy chủ. Người chép hết dữ liệu chỉ có ghi chú đã mã hóa và những gì [chính bạn thấy được](#dữ-liệu-bạn-có-thể-thấy-và-cần-bảo-vệ). Khi đó chỉ mật khẩu yếu mới gặp nguy hiểm, vì họ có thể thử đoán trên bản sao đó.
+
+**Nguy hiểm nằm ở trang giả mạo.** Người kiểm soát được máy chủ hoặc địa chỉ của nó có thể thay [bản web](#bản-web) bằng một trang đánh cắp. Khi đó chỉ những ai dùng trang giả mới bị ảnh hưởng: trang lấy mật khẩu hoặc khóa của họ, rồi từ đó mới đọc được ghi chú. Ghi chú chia sẻ được mở trên trang giả cũng vậy. Người chỉ dùng ứng dụng trên máy tính không bao giờ tải trang đó.
 
 **1. Tắt máy chủ** bằng `docker compose --profile tls down`. Chỉ xóa bản web là không đủ, vì họ có thể đặt lại. FreeInk vẫn chạy bình thường trên mọi thiết bị. Nếu chỉ mất tài khoản Cloudflare hoặc DNS, hãy lấy lại tài khoản trước, và tắt mọi thứ dẫn đến địa chỉ của bạn cho đến lúc đó.
 
@@ -295,7 +297,7 @@ Phần này dành cho trường hợp người khác đã sửa được máy ch
 **3. Báo cho người dùng ngay,** đừng đợi đến khi máy chủ chạy lại: chuyện gì đã xảy ra, từ lúc nào, và họ phải làm gì. Log không cho biết ai đã dùng bản web, nên hãy báo cho tất cả. Tùy nơi bạn sống, pháp luật cũng có thể yêu cầu bạn trình báo.
 
 - **Người chỉ dùng ứng dụng trên máy tính và có mật khẩu mạnh** chỉ cần đăng nhập lại.
-- **Người đã đăng nhập ở bản web, hoặc có mật khẩu yếu, cần tài khoản mới.** Chỉ đổi mật khẩu là không đủ: khóa của ghi chú giữ nguyên suốt đời một tài khoản. Hãy gửi mã mời cho họ. Họ mở ứng dụng trên máy tính, chờ đến khi mọi ghi chú đã có trên máy đó, rồi làm theo phần [Chuyển tài khoản](#di-chuyển) với mật khẩu mới, vẫn trên máy chủ này. Họ cũng cần đổi mật khẩu cũ ở mọi nơi khác đang dùng nó.
+- **Người đã dùng bản web trong thời gian trang có thể bị giả mạo, hoặc có mật khẩu yếu, cần tài khoản mới.** Chỉ đổi mật khẩu là không đủ: khóa của ghi chú giữ nguyên suốt đời một tài khoản. Hãy gửi mã mời cho họ. Họ mở ứng dụng trên máy tính, chờ đến khi mọi ghi chú đã có trên máy đó, rồi làm theo phần [Chuyển tài khoản](#di-chuyển) với mật khẩu mới, vẫn trên máy chủ này. Họ cũng cần đổi mật khẩu cũ ở mọi nơi khác đang dùng nó.
 - **Những gì đã bị đọc thì không lấy lại được.** Ai lưu mật khẩu hay bí mật khác trong ghi chú thì nên đổi cả những thứ đó.
 
 ## Theo dõi và cảnh báo
