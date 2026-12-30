@@ -81,8 +81,8 @@ impl Key {
     }
 
     /// Of the key of a link: the revision for a part with this content, which is its JSON with
-    /// `modified` = 0. A page that stays the same
-    /// is not sent again, and an interrupted upload goes on.
+    /// `modified` = 0. A page that stays the same is not sent again, and an interrupted upload
+    /// goes on.
     pub fn revision(&self, part: Uuid, content: &[u8]) -> Uuid {
         let data = [&part.as_bytes()[..], &Hash::of(content).0].concat();
         self.derive("freeink revision 1", &data).to_id()

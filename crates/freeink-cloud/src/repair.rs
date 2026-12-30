@@ -5,6 +5,7 @@ use crate::backup::{DAMAGED, copies, find, forget, in_backup, read, save};
 use crate::config::Config;
 use crate::db::{self, Db};
 use crate::objects::{Store, name};
+use crate::sync::is_there;
 use freeink_sync::wire::Hash;
 use rusqlite::{Connection, params};
 use std::fs;
@@ -99,8 +100,7 @@ pub fn check(config: &Config, part: Option<i64>) -> Result<Vec<Object>, Fault> {
             Err(why) if matches!(objects, Store::S3(_)) => return Err(why.into()),
             found => found.err(),
         };
-        let sql = "SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2";
-        if !conn.prepare_cached(sql)?.exists(params![account, hash.0])? {
+        if !is_there(&conn, account, &hash)? {
             return Ok(()); // it went meanwhile
         }
         let copy = from_backup(account, &hash).unwrap_or_else(|why| {

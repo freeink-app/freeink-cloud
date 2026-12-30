@@ -38,18 +38,6 @@ pub struct Retention {
     pub deleted: i64,
 }
 
-impl Default for Retention {
-    fn default() -> Self {
-        Self {
-            every: DAY,
-            hourly: 7 * DAY,
-            daily: 90 * DAY,
-            large: 14 * DAY,
-            deleted: 30 * DAY,
-        }
-    }
-}
-
 impl Config {
     pub fn from_env() -> Result<Self, String> {
         Self::read(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))

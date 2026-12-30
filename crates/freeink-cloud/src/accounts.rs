@@ -480,7 +480,7 @@ pub fn demand(tx: &Transaction, caller: &Caller, proof: &Proof) -> Result<(), Fa
 }
 
 /// Everything goes at once but the objects, which `upkeep` deletes next.
-pub fn remove_account(tx: &Transaction, account: i64) -> Result<(), Fault> {
+fn remove_account(tx: &Transaction, account: i64) -> Result<(), Fault> {
     let sql = "INSERT INTO removed (account, hash, at) VALUES (?1, NULL, ?2)";
     tx.execute(sql, [account, now()])?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", [account])?;
