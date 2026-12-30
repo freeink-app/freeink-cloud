@@ -70,6 +70,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
   ```
 
   Give the owner the links of both. If the new version needs other changes in the app or the web version, write down which ones, and do not change those repositories yourself.
+- **A Mac for releases.** No job here needs macOS, so do not add one only to use the Mac of the owner. If a release ever needs one, tell the owner first and copy the way of FreeInk desktop (`.github/huys-mac.sh` and "A Mac of our own" in `docs/GITHUB-RELEASES.md` there): start it just before the release, for one job, as the user `freeink-build`, and check afterwards that the runner and the variable `RELEASE_MAC` are gone and the folder of the job in `/private/tmp` is deleted. Never for pull requests, never left running, and nobody approves a pull request of a stranger meanwhile.
 - Build steps and images are named by their exact hash. Dependabot suggests newer ones every month, and `audit.yml` looks for known holes every week.
 - Administrators do not build the server themselves. A security fix in a library, in Rust or in the base image needs a release, too.
 - Never change a database migration, a test vector or a place in an encryption that was released. Add a new one.
