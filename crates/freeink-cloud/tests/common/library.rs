@@ -47,7 +47,8 @@ pub struct State {
 impl State {
     /// The program saves a note, and drops the files that it does not show any more.
     pub fn save(&mut self, id: Uuid, parts: impl IntoIterator<Item = Uuid>) {
-        self.touch(id, parts);
+        // A program that knows no folders takes the field away, whatever it saves.
+        self.touch(id, parts.into_iter().chain([MANIFEST]));
         let note = &self.notes[&id];
         let used: BTreeSet<&str> = files_of(note).collect();
         self.files
@@ -335,7 +336,16 @@ impl Library for Shared {
                 let is_same = both.is_some_and(|both| {
                     both.read.is_some() || now.as_ref().is_some_and(|now| same(now, &both.doc))
                 });
-                assert!(now.is_none() || is_same, "{part}");
+                assert!(
+                    now.is_none() || is_same,
+                    "note {id}, part {part}: only the {} says that it changed. Now {now:?}, \
+                     before {both:?}",
+                    if there.changed.contains(part) {
+                        "disk"
+                    } else {
+                        "memory"
+                    },
+                );
             }
             state.notes.get_mut(&id).unwrap().version = there.version;
             state.changed.insert(id, there.changed.clone());
