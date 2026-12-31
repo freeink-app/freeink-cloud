@@ -29,6 +29,11 @@ pub fn name(account: i64, hash: &Hash) -> String {
     format!("{account}/{}/{hash}", &hash[..2])
 }
 
+/// The object that has this name, in the store or in a backup. `None` for other files.
+pub fn hash_of(name: &str) -> Option<Hash> {
+    name.rsplit('/').next()?.parse().ok()
+}
+
 fn sync_folder(folder: &Path) -> io::Result<()> {
     // Windows has no such thing.
     if cfg!(unix) {

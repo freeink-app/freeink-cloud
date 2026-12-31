@@ -2,7 +2,7 @@
 
 use crate::accounts::{Caller, SESSION, demand};
 use crate::config::Retention;
-use crate::objects::name;
+use crate::objects::{hash_of, name};
 use crate::sync::{BLOCK, ROW, is_there};
 use crate::{Cloud, DAY, Fault, backup, links, now, repair};
 use freeink_sync::wire::{Forget, Hash, MANIFEST, MAX_PARTS, Problem};
@@ -245,9 +245,8 @@ impl Cloud {
         let mut strays = Vec::new();
         for account in self.db.accounts()? {
             self.objects.list(&account.to_string(), &mut |name, at| {
-                let hash = name.rsplit('/').next().and_then(|n| n.parse::<Hash>().ok());
                 let known = |hash: &Hash| self.db.read(|tx| is_there(tx, account, hash));
-                if let Some(hash) = hash.filter(|_| at < now - DAY)
+                if let Some(hash) = hash_of(name).filter(|_| at < now - DAY)
                     && !known(&hash).map_err(|e| io::Error::other(e.to_string()))?
                 {
                     strays.push((account, hash));

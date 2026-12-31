@@ -5,7 +5,7 @@
 
 use crate::config::{Config, Retention};
 use crate::db::{self, Db};
-use crate::objects::{Store, name};
+use crate::objects::{Store, hash_of, name};
 use crate::repair::{each, side_by_side};
 use crate::upkeep::{ALL, count_bytes, forget_revisions, old_revisions};
 use crate::{DAY, Fault, now};
@@ -255,7 +255,7 @@ pub fn find_gone(db: &Db, to: &str) -> Result<usize, Fault> {
     for account in db.accounts()? {
         let mut there = HashSet::new();
         place.list(&format!("objects/{account}"), &mut |name, _| {
-            there.extend(name.rsplit('/').next().and_then(|n| n.parse::<Hash>().ok()));
+            there.extend(hash_of(name));
             Ok(())
         })?;
         gone += db.write(|tx| {
