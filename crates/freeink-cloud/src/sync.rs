@@ -194,15 +194,13 @@ impl Cloud {
                     "The note was changed elsewhere",
                 ));
             }
-            let mut has =
-                tx.prepare_cached("SELECT 1 FROM objects WHERE account = ?1 AND hash = ?2")?;
             let mut missing = BTreeSet::new();
             for hash in push
                 .parts
                 .iter()
                 .flat_map(|p| p.body.iter().chain(&p.files))
             {
-                if !has.exists(params![account, hash.0])? {
+                if !is_there(tx, account, hash)? {
                     missing.insert(*hash);
                 }
             }
@@ -217,14 +215,14 @@ impl Cloud {
                 .iter()
                 .map(|p| 1 + p.body.len() + p.files.len())
                 .sum();
-            let is_there = "SELECT 1 FROM revisions AS r WHERE account = ?1 AND note = ?2
+            let has_content = "SELECT 1 FROM revisions AS r WHERE account = ?1 AND note = ?2
                  AND part = ?3 AND until IS NULL AND EXISTS
                     (SELECT 1 FROM revision_objects WHERE account = ?1 AND rev = r.rev)";
-            let mut is_there = tx.prepare_cached(is_there)?;
+            let mut has_content = tx.prepare_cached(has_content)?;
             let mut makes_room = true;
             for part in &push.parts {
                 makes_room &= part.body.is_empty()
-                    && is_there.exists(params![account, push.note, part.part])?;
+                    && has_content.exists(params![account, push.note, part.part])?;
             }
             let bytes = rows as u64 * ROW;
             if !makes_room {
