@@ -180,15 +180,13 @@ pub fn pages(base: Option<&Value>, local: &Value, remote: &Value) -> Merged {
         if merged.contains_key(id) || cut.contains(line_of(id)) {
             continue;
         }
-        let versions = (b.items.get(id), l.items.get(id), r.items.get(id));
-        let item = match versions {
-            (b, l, r) if pick(b.copied(), l.copied(), r.copied()).is_some() => {
-                pick(b.copied(), l.copied(), r.copied()).flatten()
-            }
+        let [b, l, r] = [&b, &l, &r].map(|page| page.items.get(id).copied());
+        let item = match (pick(b, l, r), l, r) {
+            (Some(picked), ..) => picked,
             // Deleted on one side, and changed on the other.
-            (_, one, None) | (_, None, one) => one.copied(),
-            (b, Some(l), Some(r)) => {
-                let (item, other, gone) = both(b.copied(), l, r);
+            (None, one, None) | (None, None, one) => one,
+            (None, Some(l), Some(r)) => {
+                let (item, other, gone) = both(b, l, r);
                 merged.insert(id.clone(), item);
                 lost |= gone;
                 second.extend(other.map(|other| (id.clone(), other)));
