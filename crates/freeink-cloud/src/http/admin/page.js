@@ -229,35 +229,16 @@ function meter(part, all, label) {
 function apply_language() {
   const s = t();
   document.documentElement.lang = lang;
-  const langBtn = $("#lang");
-  langBtn.textContent = s.switchLang;
-  langBtn.setAttribute("aria-label", s.switchLangAria);
-  $("#sign-out").textContent = s.signOut;
-  $("#password-label").textContent = s.passwordLabel;
-  $("#sign-in-btn").textContent = s.signIn;
+  for (const element of document.querySelectorAll("[data-text]")) {
+    element.textContent = s[element.dataset.text];
+  }
+  $("#lang").setAttribute("aria-label", s.switchLangAria);
   $("#sign-in-hint").replaceChildren(
     s.signInHintPrefix,
     make("code", {}, "freeink-cloud admin"),
     s.signInHintSuffix,
   );
   $("#state-section").setAttribute("aria-label", s.stateLabel);
-  $("#accounts-title").textContent = s.accountsTitle;
-  $("#th-user").textContent = s.thUser;
-  $("#th-space").textContent = s.thSpace;
-  $("#th-devices").textContent = s.thDevices;
-  $("#th-links").textContent = s.thLinks;
-  $("#unlink").textContent = s.unlinkBtn;
-  $("#th-last").textContent = s.thLast;
-  $("#th-actions").textContent = s.thActions;
-  $("#invites-title").textContent = s.invitesTitle;
-  $("#invite").textContent = s.newInvite;
-  $("#requests-title").textContent = s.requestsTitle;
-  $("#th-route").textContent = s.thRoute;
-  $("#th-count").textContent = s.thCount;
-  $("#th-refused").textContent = s.thRefused;
-  $("#th-failed").textContent = s.thFailed;
-  $("#th-mean").textContent = s.thMean;
-  $("#cancel").textContent = s.cancel;
 }
 
 // ---- The server ----

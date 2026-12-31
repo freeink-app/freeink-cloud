@@ -12,16 +12,16 @@
   <h1>FreeInk Cloud</h1>
   <p id="version"></p>
   <div class="header-actions">
-    <button id="lang" type="button" aria-label="Switch language">Tiếng Việt</button>
-    <button id="sign-out" type="button" hidden>Sign out</button>
+    <button id="lang" data-text="switchLang" type="button" aria-label="Switch language">Tiếng Việt</button>
+    <button id="sign-out" data-text="signOut" type="button" hidden>Sign out</button>
   </div>
 </header>
 
 <form id="sign-in" hidden>
   <input value="admin" autocomplete="username" hidden>
-  <label id="password-label" for="password">Admin password</label>
+  <label data-text="passwordLabel" for="password">Admin password</label>
   <input id="password" type="password" autocomplete="current-password" required>
-  <button id="sign-in-btn" class="main">Sign in</button>
+  <button data-text="signIn" class="main">Sign in</button>
   <p class="wrong" role="alert"></p>
   <p id="sign-in-hint" class="hint">Run <code>freeink-cloud admin</code> to generate a new password.</p>
 </form>
@@ -34,30 +34,30 @@
   </section>
 
   <section aria-labelledby="accounts-title">
-    <h2 id="accounts-title">Accounts</h2>
+    <h2 id="accounts-title" data-text="accountsTitle">Accounts</h2>
     <div class="wide">
       <table class="accounts">
-        <thead><tr><th id="th-user">User<th id="th-space">Quota<th id="th-devices" class="number">Devices<th id="th-links" class="number">Links<th id="th-last">Last active<th><span id="th-actions" class="unseen">Actions</span></thead>
+        <thead><tr><th data-text="thUser">User<th data-text="thSpace">Quota<th data-text="thDevices" class="number">Devices<th data-text="thLinks" class="number">Links<th data-text="thLast">Last active<th><span data-text="thActions" class="unseen">Actions</span></thead>
         <tbody id="accounts"></tbody>
       </table>
     </div>
-    <button id="unlink">End a share link…</button>
+    <button id="unlink" data-text="unlinkBtn">End a share link…</button>
   </section>
 
   <section aria-labelledby="invites-title">
-    <h2 id="invites-title">Invitations</h2>
+    <h2 id="invites-title" data-text="invitesTitle">Invitations</h2>
     <p id="who"></p>
-    <button id="invite">New invitation</button>
+    <button id="invite" data-text="newInvite">New invitation</button>
     <p id="code" role="status"></p>
     <ul id="invites"></ul>
   </section>
 
   <section aria-labelledby="requests-title">
-    <h2 id="requests-title">Requests</h2>
+    <h2 id="requests-title" data-text="requestsTitle">Requests</h2>
     <p id="since"></p>
     <div class="wide">
       <table>
-        <thead><tr><th id="th-route">Route<th id="th-count" class="number">Total<th id="th-refused" class="number">Rejected<th id="th-failed" class="number">Errors<th id="th-mean" class="number">Avg time</thead>
+        <thead><tr><th data-text="thRoute">Route<th data-text="thCount" class="number">Total<th data-text="thRefused" class="number">Rejected<th data-text="thFailed" class="number">Errors<th data-text="thMean" class="number">Avg time</thead>
         <tbody id="requests"></tbody>
       </table>
     </div>
@@ -72,7 +72,7 @@
     <input id="ask-value" required autocomplete="off" autocapitalize="none" spellcheck="false">
     <p class="wrong" role="alert"></p>
     <div class="row">
-      <button type="button" id="cancel">Cancel</button>
+      <button type="button" id="cancel" data-text="cancel">Cancel</button>
       <button id="ok" class="main"></button>
     </div>
   </form>
